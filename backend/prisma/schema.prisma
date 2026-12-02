@@ -1,0 +1,172 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                String              @id @default(uuid())
+  name              String
+  email             String              @unique
+  passwordHash      String
+  bio               String              @default("Music Lover")
+  avatarUrl         String              @default("")
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+  refreshTokens     RefreshToken[]
+  playlists         Playlist[]
+  favorites         Favorite[]
+  listeningHistory  ListeningHistory[]
+  preferences       UserPreferences?
+  searchHistory     SearchHistory[]
+  hostedJamSessions JamRoomSession[]
+  mutations         ProcessedMutation[]
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid())
+  tokenHash String    @unique
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model Song {
+  id               String             @id @default(uuid())
+  externalId       String             @unique
+  title            String
+  artist           String
+  album            String             @default("Single")
+  durationMs       Int                @default(180000)
+  coverUrl         String             @default("")
+  streamUrl        String             @default("")
+  source           String             @default("youtube")
+  genre            String             @default("Music")
+  channelId        String             @default("")
+  channelTitle     String             @default("")
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  playlistSongs    PlaylistSong[]
+  favorites        Favorite[]
+  listeningHistory ListeningHistory[]
+
+  @@index([title])
+}
+
+model Playlist {
+  id                String         @id @default(uuid())
+  userId            String
+  user              User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title             String
+  description       String         @default("")
+  coverUrl          String         @default("")
+  youtubePlaylistId String?
+  isSavedYoutube    Boolean        @default(false)
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  songs             PlaylistSong[]
+
+  @@unique([userId, youtubePlaylistId])
+  @@index([userId, updatedAt(sort: Desc)])
+}
+
+model PlaylistSong {
+  id         String   @id @default(uuid())
+  playlistId String
+  playlist   Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  songId     String
+  song       Song     @relation(fields: [songId], references: [id], onDelete: Cascade)
+  position   Int      @default(0)
+  addedAt    DateTime @default(now())
+
+  @@unique([playlistId, songId])
+  @@index([playlistId, position])
+}
+
+model Favorite {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  songId    String
+  song      Song     @relation(fields: [songId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, songId])
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+model ListeningHistory {
+  id         String   @id @default(uuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  songId     String
+  song       Song     @relation(fields: [songId], references: [id], onDelete: Cascade)
+  positionMs Int      @default(0)
+  playedAt   DateTime @default(now())
+
+  @@index([userId, playedAt(sort: Desc)])
+}
+
+model UserPreferences {
+  id                  String   @id @default(uuid())
+  userId              String   @unique
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  wifiQuality         String   @default("high")
+  mobileQuality       String   @default("normal")
+  eqEnabled           Boolean  @default(true)
+  eqPreset            String   @default("Flat")
+  eqBandsJson         String   @default("[0,0,0,0,0,0,0,0,0,0]")
+  bassBoostStrength   Int      @default(350)
+  virtualizerStrength Int      @default(280)
+  loudnessGainMb      Int      @default(200)
+  preampDb            Float    @default(0.0)
+  volumeNormalization Boolean  @default(true)
+  lastQueueJson       String   @default("[]")
+  lastTrackJson       String?
+  lastPositionMs      Int      @default(0)
+  updatedAt           DateTime @updatedAt
+}
+
+model SearchHistory {
+  id         String   @id @default(uuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  query      String
+  trackJson  String?
+  searchedAt DateTime @default(now())
+
+  @@unique([userId, query])
+  @@index([userId, searchedAt(sort: Desc)])
+}
+
+model JamRoomSession {
+  id               String    @id @default(uuid())
+  roomCode         String    @unique
+  roomName         String    @default("Jam Room")
+  hostUserId       String
+  hostUser         User      @relation(fields: [hostUserId], references: [id], onDelete: Cascade)
+  isActive         Boolean   @default(true)
+  maxParticipants  Int       @default(10)
+  participantCount Int       @default(1)
+  lastTrackJson    String?
+  createdAt        DateTime  @default(now())
+  endedAt          DateTime?
+
+  @@index([hostUserId, createdAt(sort: Desc)])
+}
+
+model ProcessedMutation {
+  id        String   @id
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}

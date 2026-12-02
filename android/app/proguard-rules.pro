@@ -1,0 +1,18 @@
+# Keep Flutter, audio_service, just_audio, audio_session, video_player, and Media3 classes
+-keep class io.flutter.app.** { *; }
+-keep class io.flutter.plugin.** { *; }
+-keep class io.flutter.util.** { *; }
+-keep class io.flutter.view.** { *; }
+-keep class io.flutter.** { *; }
+-keep class io.flutter.plugins.** { *; }
+-keep class com.ryanheise.audioservice.** { *; }
+-keep class com.ryanheise.just_audio.** { *; }
+-keep class com.ryanheise.audio_session.** { *; }
+-keep class androidx.media.** { *; }
+-keep class androidx.media3.** { *; }
+-keep class com.google.android.exoplayer2.** { *; }
+-keep class android.media.audiofx.** { *; }
+-keep class in.melo.melo_music_player.** { *; }
+-dontwarn com.google.errorprone.annotations.**
+-dontwarn com.google.android.play.core.**
+-dontwarn org.checkerframework.**
