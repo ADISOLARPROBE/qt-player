@@ -1,4 +1,4 @@
-# melo_music_player
+# qt_music_player
 
 A new Flutter project.
 
