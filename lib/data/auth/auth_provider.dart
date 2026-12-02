@@ -115,7 +115,12 @@ class AuthController extends StateNotifier<AuthState> {
     try {
       final savedUrl = await _tokenStorage.getCustomApiBaseUrl();
       if (savedUrl != null && savedUrl.isNotEmpty) {
-        _apiClient.updateBaseUrl(savedUrl);
+        if (savedUrl.contains('0.0.0.0')) {
+          await _tokenStorage.saveCustomApiBaseUrl('');
+          _apiClient.updateBaseUrl(kDefaultAuthApiBaseUrl);
+        } else {
+          _apiClient.updateBaseUrl(savedUrl);
+        }
       }
 
       final user = await _repository.restoreSession();

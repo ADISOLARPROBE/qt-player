@@ -4,13 +4,12 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'auth_user.dart';
 
-/// Default API base URL.
-/// - `10.0.2.2:4000` maps to `localhost:4000` on the Android Emulator.
-/// - On a physical Android phone, pass `--dart-define=API_BASE_URL=http://<YOUR_PC_IP>:4000`
-///   or set it directly in the app's Server URL dialog.
+/// Default API base URL pointing to the deployed Render backend.
+/// Can still be overridden at build time via `--dart-define=API_BASE_URL=...`
+/// or in-app via the Server URL dialog.
 const String kDefaultAuthApiBaseUrl = String.fromEnvironment(
   'API_BASE_URL',
-  defaultValue: 'http://10.0.2.2:4000',
+  defaultValue: 'https://android-music-player.onrender.com',
 );
 
 /// Abstraction over secure key-value storage so production uses Android Keystore / iOS Keychain

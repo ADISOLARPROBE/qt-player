@@ -362,7 +362,7 @@ class JamSessionController extends StateNotifier<JamSessionState> {
           .enableReconnection()
           .setReconnectionAttempts(6)
           .setReconnectionDelay(1000)
-          .setTimeout(8000)
+          .setTimeout(25000)
           .disableAutoConnect()
           .build(),
     );
@@ -525,7 +525,7 @@ class JamSessionController extends StateNotifier<JamSessionState> {
     socket.connect();
 
     try {
-      await completer.future.timeout(const Duration(seconds: 8));
+      await completer.future.timeout(const Duration(seconds: 25));
       return socket.connected;
     } catch (_) {
       return false;

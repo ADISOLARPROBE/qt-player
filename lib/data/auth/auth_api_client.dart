@@ -43,9 +43,9 @@ class AuthApiClient {
   }) : _baseUrl = _normalizeBaseUrl(baseUrl) {
     final options = BaseOptions(
       baseUrl: _baseUrl,
-      connectTimeout: const Duration(seconds: 10),
-      receiveTimeout: const Duration(seconds: 12),
-      sendTimeout: const Duration(seconds: 10),
+      connectTimeout: const Duration(seconds: 45),
+      receiveTimeout: const Duration(seconds: 45),
+      sendTimeout: const Duration(seconds: 30),
       headers: const <String, String>{
         'Content-Type': 'application/json',
         'Accept': 'application/json',
