@@ -9,22 +9,19 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../core/theme/app_colors.dart';
-import '../../core/widgets/avatar_image.dart';
 import '../../core/widgets/press_bounce.dart';
 import '../../data/auth/auth_provider.dart';
 import '../../data/jam/jam_sync_service.dart';
 import '../../data/models/jam_session_model.dart';
 import '../../data/models/music_track.dart';
-import '../../data/playback/local_library_service.dart';
 import '../../data/playback/melo_audio_handler.dart';
 import '../../data/youtube/youtube_music_service.dart';
 
-/// Real-time Jamming Party screen:
-/// - Lobby (`!jamState.isActive`): Electric violet hero poster card with stacked white & translucent
-///   pill CTAs (inspired by Reference 2).
-/// - Active Room (`jamState.isActive`): Monochrome obsidian canvas with top queue strip, crisp white
-///   hero deck card, overlapping listener avatars, hairline status rows, left-accent chat callout,
-///   and numbered vertical timeline queue (inspired by Reference 1).
+/// Party / Listen Together screen:
+/// - Lobby (`!jamState.isActive`): Simple, clean Create Room & Join Room cards with zero clutter.
+/// - Active Room (`jamState.isActive`): Inspired by the dark obsidian Party Room + Party Settings
+///   reference with Room Summary banner, 3-cover stage, host/guest sync controls, 10-listener row,
+///   Queue/Chat toggle, numbered queue cards, and dedicated Party Settings modal.
 class JamPartyScreen extends ConsumerStatefulWidget {
   const JamPartyScreen({super.key});
 
@@ -41,6 +38,7 @@ class _JamPartyScreenState extends ConsumerState<JamPartyScreen> {
   JamTransportMode _lobbyMode = JamTransportMode.onlineRoomCode;
   String? _localValidationError;
   double? _pendingHostSeekMs;
+  int _activeBottomTab = 0; // 0 = Queue, 1 = Chat
 
   @override
   void dispose() {
@@ -112,10 +110,10 @@ class _JamPartyScreenState extends ConsumerState<JamPartyScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF14141B),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        backgroundColor: const Color(0xFF14141A),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text(
-          isHost ? 'Close Jam Room?' : 'Leave Jam Room?',
+          isHost ? 'End Party for Everyone?' : 'Leave Party?',
           style: GoogleFonts.plusJakartaSans(
             color: Colors.white,
             fontWeight: FontWeight.w700,
@@ -123,7 +121,7 @@ class _JamPartyScreenState extends ConsumerState<JamPartyScreen> {
         ),
         content: Text(
           isHost
-              ? 'Closing this room ends synchronized playback for all connected listeners.'
+              ? 'This ends synchronized playback for all listeners in "${jamState.roomName}".'
               : 'You will leave "${jamState.roomName}" and stop synced playback.',
           style: GoogleFonts.plusJakartaSans(color: AppColors.textSecondary),
         ),
@@ -134,11 +132,13 @@ class _JamPartyScreenState extends ConsumerState<JamPartyScreen> {
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: Colors.white,
-              foregroundColor: const Color(0xFF0B0B0F),
+              backgroundColor:
+                  isHost ? const Color(0xFFD63038) : Colors.white,
+              foregroundColor:
+                  isHost ? Colors.white : const Color(0xFF0B0B0F),
             ),
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(isHost ? 'Close Room' : 'Leave'),
+            child: Text(isHost ? 'End Party' : 'Leave'),
           ),
         ],
       ),
@@ -150,6 +150,26 @@ class _JamPartyScreenState extends ConsumerState<JamPartyScreen> {
     } else {
       await ctrl.leaveRoom();
     }
+  }
+
+  void _openPartySettings(JamSessionState jamState) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _PartySettingsSheet(
+        onCopyInvite: () => _copyRoomCode(jamState.roomCode),
+        onShareInvite: () => _shareRoomCode(jamState),
+        onEndParty: () async {
+          Navigator.of(context).pop();
+          await ref.read(jamSessionProvider.notifier).closeRoom();
+        },
+        onLeaveParty: () async {
+          Navigator.of(context).pop();
+          await ref.read(jamSessionProvider.notifier).leaveRoom();
+        },
+      ),
+    );
   }
 
   void _openSongQueuePicker() {
@@ -167,62 +187,28 @@ class _JamPartyScreenState extends ConsumerState<JamPartyScreen> {
     final bottomPadding = MediaQuery.of(context).padding.bottom;
 
     return Scaffold(
-      backgroundColor:
-          jamState.isActive ? const Color(0xFF050507) : const Color(0xFF10091B),
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          if (!jamState.isActive)
-            Positioned(
-              top: -90,
-              left: -40,
-              right: -40,
-              height: 360,
-              child: IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: RadialGradient(
-                      center: const Alignment(0, -0.35),
-                      radius: 0.95,
-                      colors: [
-                        const Color(0xFF7B42FF).withValues(alpha: 0.34),
-                        const Color(0xFF31145C).withValues(alpha: 0.16),
-                        Colors.transparent,
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          SafeArea(
-            bottom: false,
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 260),
-              child: jamState.isActive
-                  ? _buildActiveRoom(context, jamState, bottomPadding)
-                  : _buildLobby(context, jamState, bottomPadding),
-            ),
-          ),
-        ],
+      backgroundColor: const Color(0xFF08080A),
+      body: SafeArea(
+        bottom: false,
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 220),
+          child: jamState.isActive
+              ? _buildActiveRoom(context, jamState, bottomPadding)
+              : _buildSimpleLobby(context, jamState, bottomPadding),
+        ),
       ),
     );
   }
 
   // ---------------------------------------------------------------------------
-  // Entry Lobby — Reference 2 Style (Violet Hero Poster Card + Stacked Pill CTAs)
+  // Simple, Minimal Create / Join Room Lobby (Zero Unnecessary Text)
   // ---------------------------------------------------------------------------
 
-  Widget _buildLobby(
+  Widget _buildSimpleLobby(
     BuildContext context,
     JamSessionState jamState,
     double bottomPadding,
   ) {
-    final currentTrack = ref.watch(
-      meloPlayerProvider.select((s) => s.currentTrack),
-    );
-    final userAvatarUrl = ref.watch(
-      libraryProvider.select((s) => s.userAvatarUrl),
-    );
     final activeError = _localValidationError ?? jamState.errorMessage;
     final isConnecting = jamState.isConnecting;
 
@@ -231,65 +217,38 @@ class _JamPartyScreenState extends ConsumerState<JamPartyScreen> {
       physics: const BouncingScrollPhysics(
         parent: AlwaysScrollableScrollPhysics(),
       ),
-      padding: EdgeInsets.fromLTRB(20, 14, 20, 190 + bottomPadding),
+      padding: EdgeInsets.fromLTRB(20, 18, 20, 180 + bottomPadding),
       children: [
-        // Top Header ("Jam Party" + top-right capsule with share/avatar like Coach header)
         Row(
           children: [
-            Expanded(
-              child: Text(
-                'Jam Party',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.plusJakartaSans(
-                  color: Colors.white,
-                  fontSize: 28,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.6,
-                ),
+            Text(
+              'Party',
+              style: GoogleFonts.plusJakartaSans(
+                color: Colors.white,
+                fontSize: 26,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.6,
               ),
             ),
-            Container(
-              padding: const EdgeInsets.fromLTRB(12, 5, 6, 5),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.09),
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.14),
-                ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    _lobbyMode == JamTransportMode.onlineRoomCode
-                        ? Icons.public_rounded
-                        : Icons.wifi_tethering_rounded,
-                    size: 17,
-                    color: Colors.white.withValues(alpha: 0.88),
-                  ),
-                  const SizedBox(width: 10),
-                  ClipOval(
-                    child: AvatarImage(
-                      pathOrUrl: userAvatarUrl,
-                      size: 30,
-                      iconSize: 16,
-                    ),
-                  ),
-                ],
+            Text(
+              '.',
+              style: GoogleFonts.plusJakartaSans(
+                color: const Color(0xFFFF2D3B),
+                fontSize: 26,
+                fontWeight: FontWeight.w800,
               ),
             ),
           ],
         ),
         const SizedBox(height: 16),
 
-        // Compact Mode Selector Row
+        // Mode Switcher
         Container(
           padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.06),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+            color: const Color(0xFF14141A),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
           ),
           child: Row(
             children: [
@@ -305,7 +264,7 @@ class _JamPartyScreenState extends ConsumerState<JamPartyScreen> {
                           ref.read(jamSessionProvider.notifier).clearError();
                         }),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 4),
               _ModePill(
                 label: 'Nearby Wi-Fi P2P',
                 icon: Icons.wifi_tethering_rounded,
@@ -321,234 +280,6 @@ class _JamPartyScreenState extends ConsumerState<JamPartyScreen> {
             ],
           ),
         ),
-        const SizedBox(height: 18),
-
-        Text(
-          'Session Pass',
-          style: GoogleFonts.plusJakartaSans(
-            color: Colors.white,
-            fontSize: 15.5,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 12),
-
-        // Luminous Violet Hero Poster Card (Reference 2)
-        Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(32),
-            gradient: const LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomCenter,
-              colors: [
-                Color(0xFF7A4BFF),
-                Color(0xFF8B63FF),
-                Color(0xFFD0A9F9),
-              ],
-              stops: [0.0, 0.52, 1.0],
-            ),
-            border: Border.all(
-              color: Colors.white.withValues(alpha: 0.32),
-              width: 1.1,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFF6E3AFF).withValues(alpha: 0.36),
-                blurRadius: 34,
-                offset: const Offset(0, 16),
-              ),
-            ],
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(31),
-            child: CustomPaint(
-              painter: _SubtleGridPainter(),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 22),
-                child: Column(
-                  children: [
-                    // Top micro telemetry row (like 0% | Training Plan | 21.1K)
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Container(
-                          width: 42,
-                          height: 42,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.34),
-                              width: 1.4,
-                            ),
-                          ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            '10\nMAX',
-                            textAlign: TextAlign.center,
-                            style: GoogleFonts.jetBrainsMono(
-                              color: Colors.white,
-                              fontSize: 8.5,
-                              height: 1.05,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        Flexible(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                            child: Text(
-                              _lobbyMode == JamTransportMode.onlineRoomCode
-                                  ? 'Cloud Synced Room'
-                                  : 'Direct Wi-Fi P2P',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.plusJakartaSans(
-                                color: Colors.white.withValues(alpha: 0.90),
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ),
-                        Text(
-                          'LIVE',
-                          style: GoogleFonts.plusJakartaSans(
-                            color: Colors.white,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.5,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 26),
-
-                    // Big Bold Display Headline
-                    Text(
-                      'LISTEN\nTOGETHER',
-                      textAlign: TextAlign.center,
-                      style: GoogleFonts.plusJakartaSans(
-                        color: Colors.white,
-                        fontSize: 38,
-                        height: 0.96,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: -1.1,
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-
-                    // Frosted Center Pill Badge
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 7,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.20),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.26),
-                        ),
-                      ),
-                      child: Text(
-                        currentTrack != null
-                            ? 'Ready • ${currentTrack.title}'
-                            : 'Up to 10 Listeners • Drift-Calibrated',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.plusJakartaSans(
-                          color: Colors.white,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-
-                    Text(
-                      _lobbyMode == JamTransportMode.onlineRoomCode
-                          ? 'Host a synchronized room code or enter a friend’s invite below to listen in lockstep.'
-                          : 'Broadcast lossless audio timing directly across nearby phones on the same Wi-Fi.',
-                      textAlign: TextAlign.center,
-                      style: GoogleFonts.plusJakartaSans(
-                        color: Colors.white.withValues(alpha: 0.86),
-                        fontSize: 12.5,
-                        height: 1.4,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    const SizedBox(height: 22),
-
-                    // Primary Solid White Pill Button ("Create Jam Room")
-                    PressBounce(
-                      onTap: isConnecting ? () {} : _handleCreateRoom,
-                      child: Container(
-                        width: double.infinity,
-                        height: 52,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(26),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.14),
-                              blurRadius: 12,
-                              offset: const Offset(0, 4),
-                            ),
-                          ],
-                        ),
-                        child: isConnecting
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2.2,
-                                  color: Color(0xFF191129),
-                                ),
-                              )
-                            : Text(
-                                'Create Jam Room',
-                                style: GoogleFonts.plusJakartaSans(
-                                  color: const Color(0xFF171026),
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-
-                    // Secondary Translucent Frosted Pill Button ("Join Room")
-                    PressBounce(
-                      onTap: isConnecting ? () {} : _handleJoinRoom,
-                      child: Container(
-                        width: double.infinity,
-                        height: 52,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.22),
-                          borderRadius: BorderRadius.circular(26),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.52),
-                            width: 1.2,
-                          ),
-                        ),
-                        child: Text(
-                          isConnecting ? 'Connecting...' : 'Join Room',
-                          style: GoogleFonts.plusJakartaSans(
-                            color: Colors.white,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
 
         if (activeError != null && activeError.isNotEmpty) ...[
           const SizedBox(height: 14),
@@ -560,27 +291,73 @@ class _JamPartyScreenState extends ConsumerState<JamPartyScreen> {
             },
           ),
         ],
+        const SizedBox(height: 18),
 
-        const SizedBox(height: 22),
-
-        // Lower "Room Setup" notes & inputs (like "Coach Notes" below the hero card in Reference 2)
-        Text(
-          'Room Code & Setup',
-          style: GoogleFonts.plusJakartaSans(
-            color: Colors.white,
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 10),
+        // Simple Create Room Card
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.06),
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(
-              color: Colors.white.withValues(alpha: 0.12),
-            ),
+            color: const Color(0xFF131319),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: _roomNameCtrl,
+                enabled: !isConnecting,
+                style: GoogleFonts.plusJakartaSans(
+                  color: Colors.white,
+                  fontSize: 14,
+                ),
+                decoration: _inputDecoration(
+                  hint: 'Party name (optional)',
+                  icon: Icons.edit_outlined,
+                ),
+              ),
+              const SizedBox(height: 12),
+              PressBounce(
+                onTap: isConnecting ? () {} : _handleCreateRoom,
+                child: Container(
+                  width: double.infinity,
+                  height: 48,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(24),
+                  ),
+                  child: isConnecting
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Color(0xFF0D0D12),
+                          ),
+                        )
+                      : Text(
+                          'Create Jam Room',
+                          style: GoogleFonts.plusJakartaSans(
+                            color: const Color(0xFF0D0D12),
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // Simple Join Room Card
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: const Color(0xFF131319),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -600,22 +377,33 @@ class _JamPartyScreenState extends ConsumerState<JamPartyScreen> {
                 onSubmitted: (_) => _handleJoinRoom(),
                 decoration: _inputDecoration(
                   hint: _lobbyMode == JamTransportMode.onlineRoomCode
-                      ? 'Invite code to join (e.g. JAM-7K9P)'
+                      ? 'Room code (e.g. JAM-7K9P)'
                       : 'Host IP:Port (e.g. 192.168.1.42:8765)',
                   icon: Icons.vpn_key_rounded,
                 ),
               ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _roomNameCtrl,
-                enabled: !isConnecting,
-                style: GoogleFonts.plusJakartaSans(
-                  color: Colors.white,
-                  fontSize: 13.5,
-                ),
-                decoration: _inputDecoration(
-                  hint: 'Custom room title when hosting (optional)',
-                  icon: Icons.edit_outlined,
+              const SizedBox(height: 12),
+              PressBounce(
+                onTap: isConnecting ? () {} : _handleJoinRoom,
+                child: Container(
+                  width: double.infinity,
+                  height: 48,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1E1E26),
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.16),
+                    ),
+                  ),
+                  child: Text(
+                    isConnecting ? 'Joining...' : 'Join Room',
+                    style: GoogleFonts.plusJakartaSans(
+                      color: Colors.white,
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -626,8 +414,7 @@ class _JamPartyScreenState extends ConsumerState<JamPartyScreen> {
   }
 
   // ---------------------------------------------------------------------------
-  // Active Jam Room — Reference 1 Style (Monochrome Pitch Black + Crisp White Hero
-  // Card + Hairline Status Rows + Left-Bar Live Chat + Numbered Timeline Queue)
+  // Active Party Room — Inspired by the Uploaded Party Room Mockup
   // ---------------------------------------------------------------------------
 
   Widget _buildActiveRoom(
@@ -638,6 +425,8 @@ class _JamPartyScreenState extends ConsumerState<JamPartyScreen> {
     final playerPos = ref.watch(meloPlayerProvider.select((s) => s.position));
     final playerPlaying =
         ref.watch(meloPlayerProvider.select((s) => s.isPlaying));
+    final playerState = ref.watch(meloPlayerProvider);
+    final playerCtrl = ref.read(meloPlayerProvider.notifier);
     final myUserId = ref.watch(
       authControllerProvider.select((s) => s.user?.id ?? 'local_user'),
     );
@@ -651,704 +440,869 @@ class _JamPartyScreenState extends ConsumerState<JamPartyScreen> {
     final sliderMax = durationMs.toDouble();
     final sliderVal = displayPosMs.clamp(0, durationMs).toDouble();
 
-    final stripTracks = <MusicTrack>[
-      if (activeTrack != null) activeTrack,
-      ...jamState.sharedQueue
-          .map((q) => q.track)
-          .where((t) => t.id != activeTrack?.id),
-    ].take(6).toList();
+    final queueTracks = jamState.sharedQueue.map((q) => q.track).toList();
+    final activeQIdx =
+        queueTracks.indexWhere((t) => t.id == jamState.syncedTrackId);
+    final prevCoverTrack = activeQIdx > 0
+        ? queueTracks[activeQIdx - 1]
+        : (queueTracks.length > 1 ? queueTracks.last : null);
+    final nextCoverTrack =
+        (activeQIdx >= 0 && activeQIdx + 1 < queueTracks.length)
+            ? queueTracks[activeQIdx + 1]
+            : (queueTracks.length > 1 ? queueTracks.first : null);
 
-    final latestChat =
-        jamState.chatMessages.isNotEmpty ? jamState.chatMessages.last : null;
+    final syncWarning = jamState.hostDisconnected ||
+        jamState.connectionStatus == JamConnectionStatus.reconnecting;
 
-    return Stack(
+    return ListView(
+      key: const ValueKey('jam_active_room'),
+      physics: const BouncingScrollPhysics(
+        parent: AlwaysScrollableScrollPhysics(),
+      ),
+      padding: EdgeInsets.fromLTRB(16, 8, 16, 175 + bottomPadding),
       children: [
-        ListView(
-          key: const ValueKey('jam_active_room'),
-          physics: const BouncingScrollPhysics(
-            parent: AlwaysScrollableScrollPhysics(),
-          ),
-          padding: EdgeInsets.fromLTRB(18, 10, 18, 200 + bottomPadding),
+        // 1. Top Bar: Circular Back/Leave | Green Dot "Live Party" + Room Name | Circular Party Settings
+        Row(
           children: [
-            // 1. Minimal Monochrome Top Bar (Back/Room Name + Pill Action Button like "<- Austria ... [Map]")
-            Row(
-              children: [
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () => _confirmLeaveOrClose(jamState),
-                  icon: const Icon(
-                    Icons.arrow_back_rounded,
-                    color: Colors.white,
-                    size: 21,
+            PressBounce(
+              onTap: () => _confirmLeaveOrClose(jamState),
+              child: const _CircleBtn(icon: Icons.arrow_back_rounded),
+            ),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 6.5,
+                        height: 6.5,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: syncWarning
+                              ? Colors.amber
+                              : const Color(0xFF4ADE80),
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        'Live Party',
+                        style: GoogleFonts.plusJakartaSans(
+                          color: syncWarning
+                              ? Colors.amber
+                              : const Color(0xFF4ADE80),
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: Text(
+                  const SizedBox(height: 1),
+                  Text(
                     jamState.roomName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.plusJakartaSans(
                       color: Colors.white,
-                      fontSize: 17,
+                      fontSize: 16,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
+                ],
+              ),
+            ),
+            PressBounce(
+              onTap: () => _confirmLeaveOrClose(jamState),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                margin: const EdgeInsets.only(right: 6),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF17171E),
+                  borderRadius: BorderRadius.circular(14),
+                  border:
+                      Border.all(color: Colors.white.withValues(alpha: 0.12)),
                 ),
-                IconButton(
-                  tooltip: 'Share invite',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () => _shareRoomCode(jamState),
-                  icon: const Icon(
-                    Icons.ios_share_rounded,
+                child: Text(
+                  jamState.isHost ? 'End' : 'Leave',
+                  style: GoogleFonts.plusJakartaSans(
                     color: Colors.white70,
-                    size: 19,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(width: 4),
-                PressBounce(
-                  onTap: () => _confirmLeaveOrClose(jamState),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 13,
-                      vertical: 7,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF15151A),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.20),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
+              ),
+            ),
+            PressBounce(
+              onTap: () => _openPartySettings(jamState),
+              child: const _CircleBtn(icon: Icons.tune_rounded),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+
+        // 2. Room Summary Banner Card (Left Cover • Hosted by • Code • Overlapping Avatars • White "Invite")
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: const Color(0xFF131318),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+          ),
+          child: Row(
+            children: [
+              _TrackArtworkBox(coverUrl: activeTrack?.coverUrl ?? '', size: 60),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
                       children: [
-                        Icon(
-                          jamState.isHost
-                              ? Icons.power_settings_new_rounded
-                              : Icons.logout_rounded,
-                          size: 14,
-                          color: Colors.white,
+                        Expanded(
+                          child: Text(
+                            jamState.roomName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.plusJakartaSans(
+                              color: Colors.white,
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
                         ),
-                        const SizedBox(width: 5),
+                        const SizedBox(width: 6),
                         Text(
-                          jamState.isHost ? 'End' : 'Leave',
-                          style: GoogleFonts.plusJakartaSans(
-                            color: Colors.white,
-                            fontSize: 12.5,
+                          '${jamState.participants.length}/${jamState.maxParticipants}',
+                          style: GoogleFonts.jetBrainsMono(
+                            color: Colors.white70,
+                            fontSize: 11.5,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
                       ],
                     ),
-                  ),
-                ),
-              ],
-            ),
-
-            // 2. Top Queue Thumbnail Strip (matching the mini rounded gallery strip in Reference 1)
-            if (stripTracks.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              SizedBox(
-                height: 76,
-                child: Center(
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    physics: const BouncingScrollPhysics(),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                    const SizedBox(height: 2),
+                    Text(
+                      'Hosted by ${jamState.hostName} • Code ${jamState.roomCode}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.plusJakartaSans(
+                        color: const Color(0xFF8B8D9B),
+                        fontSize: 11.5,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
                       children: [
-                        for (int i = 0; i < stripTracks.length; i++) ...[
-                          if (i > 0) const SizedBox(width: 8),
-                          _QueueStripThumb(
-                            track: stripTracks[i],
-                            isFocused: stripTracks[i].id == activeTrack?.id,
+                        Expanded(
+                          child: _OverlappingAvatarStack(
+                            participants: jamState.participants,
                           ),
-                        ],
+                        ),
+                        InkWell(
+                          onTap: () => _copyRoomCode(jamState.roomCode),
+                          borderRadius: BorderRadius.circular(10),
+                          child: Container(
+                            padding: const EdgeInsets.all(6),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.07),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Icon(
+                              Icons.copy_rounded,
+                              size: 14,
+                              color: Colors.white70,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        PressBounce(
+                          onTap: () => _shareRoomCode(jamState),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Text(
+                              'Invite',
+                              style: GoogleFonts.plusJakartaSans(
+                                color: const Color(0xFF0C0C10),
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ),
                       ],
                     ),
-                  ),
+                  ],
                 ),
               ),
             ],
-            const SizedBox(height: 14),
+          ),
+        ),
+        const SizedBox(height: 12),
 
-            if (jamState.errorMessage != null &&
-                jamState.errorMessage!.isNotEmpty) ...[
-              _ErrorBanner(
-                message: jamState.errorMessage!,
-                onDismiss: () =>
-                    ref.read(jamSessionProvider.notifier).clearError(),
-              ),
-              const SizedBox(height: 12),
-            ],
+        if (jamState.errorMessage != null &&
+            jamState.errorMessage!.isNotEmpty) ...[
+          _ErrorBanner(
+            message: jamState.errorMessage!,
+            onDismiss: () => ref.read(jamSessionProvider.notifier).clearError(),
+          ),
+          const SizedBox(height: 10),
+        ],
 
-            // 3. Signature Crisp White Hero Card (Reference 1 centerpiece)
+        // 3. Role / Sync Bar ("Maya controls playback"  |  "Synced")
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
             Container(
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               decoration: BoxDecoration(
-                color: const Color(0xFFF7F7FA),
-                borderRadius: BorderRadius.circular(26),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.45),
-                    blurRadius: 24,
-                    offset: const Offset(0, 10),
+                color: const Color(0xFF16161C),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    jamState.isHost
+                        ? Icons.sensors_rounded
+                        : Icons.headphones_rounded,
+                    size: 13,
+                    color: Colors.white70,
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    jamState.isHost
+                        ? 'You control playback'
+                        : '${jamState.hostName} controls playback',
+                    style: GoogleFonts.plusJakartaSans(
+                      color: Colors.white70,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ],
               ),
-              child: Column(
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+            ),
+            Text(
+              syncWarning ? jamState.connectionStatus.label : 'Synced',
+              style: GoogleFonts.plusJakartaSans(
+                color: syncWarning ? Colors.amber : const Color(0xFF4ADE80),
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+
+        // 4. Centered 3-Cover Peek Stage + Title & Artist
+        SizedBox(
+          height: 184,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              if (prevCoverTrack != null &&
+                  prevCoverTrack.id != activeTrack?.id)
+                Positioned(
+                  left: 6,
+                  child: Opacity(
+                    opacity: 0.42,
+                    child: _TrackArtworkBox(
+                      coverUrl: prevCoverTrack.coverUrl,
+                      size: 136,
+                    ),
+                  ),
+                ),
+              if (nextCoverTrack != null &&
+                  nextCoverTrack.id != activeTrack?.id)
+                Positioned(
+                  right: 6,
+                  child: Opacity(
+                    opacity: 0.42,
+                    child: _TrackArtworkBox(
+                      coverUrl: nextCoverTrack.coverUrl,
+                      size: 136,
+                    ),
+                  ),
+                ),
+              Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(18),
+                  border:
+                      Border.all(color: Colors.white.withValues(alpha: 0.14)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.65),
+                      blurRadius: 24,
+                      offset: const Offset(0, 12),
+                    ),
+                  ],
+                ),
+                child: _TrackArtworkBox(
+                  coverUrl: activeTrack?.coverUrl ?? '',
+                  size: 176,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        Text(
+          activeTrack?.title ?? 'No track playing',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: GoogleFonts.plusJakartaSans(
+            color: Colors.white,
+            fontSize: 20,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.3,
+          ),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          activeTrack?.artist ?? 'Add a song to start jamming',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: GoogleFonts.plusJakartaSans(
+            color: const Color(0xFF8B8D9B),
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        // 5. Playback Controls Row (Host Transport vs Guest Synced Pill)
+        if (jamState.isHost)
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                onPressed: playerCtrl.toggleShuffle,
+                icon: Icon(
+                  Icons.shuffle_rounded,
+                  size: 18,
+                  color: playerState.isShuffleEnabled
+                      ? Colors.white
+                      : Colors.white54,
+                ),
+              ),
+              const SizedBox(width: 6),
+              PressBounce(
+                onTap: () =>
+                    ref.read(jamSessionProvider.notifier).hostSkipPrevious(),
+                child: const _CircleBtn(
+                  icon: Icons.fast_rewind_rounded,
+                  size: 40,
+                  iconSize: 19,
+                ),
+              ),
+              const SizedBox(width: 10),
+              PressBounce(
+                onTap: () =>
+                    ref.read(jamSessionProvider.notifier).hostPlayPause(),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(24),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      // Left Rounded Cover with Dark Timestamp Pill (like "-8°C" badge)
-                      Stack(
-                        children: [
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(18),
-                            child: SizedBox(
-                              width: 108,
-                              height: 108,
-                              child: (activeTrack != null &&
-                                      activeTrack.coverUrl.isNotEmpty)
-                                  ? CachedNetworkImage(
-                                      imageUrl: activeTrack.coverUrl,
-                                      fit: BoxFit.cover,
-                                      errorWidget: (_, __, ___) =>
-                                          _lightCardPlaceholder(),
-                                    )
-                                  : _lightCardPlaceholder(),
-                            ),
-                          ),
-                          Positioned(
-                            bottom: 7,
-                            left: 7,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 3.5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF0E0E12)
-                                    .withValues(alpha: 0.88),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                _formatMs(displayPosMs),
-                                style: GoogleFonts.jetBrainsMono(
-                                  color: Colors.white,
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
+                      Icon(
+                        playerPlaying
+                            ? Icons.pause_rounded
+                            : Icons.play_arrow_rounded,
+                        color: const Color(0xFF0A0A0E),
+                        size: 20,
                       ),
-                      const SizedBox(width: 14),
-
-                      // Right Track Details + Overlapping Avatars + Split Stat Pill
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const SizedBox(height: 2),
-                            Text(
-                              activeTrack?.title ?? 'Waiting for First Track',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.plusJakartaSans(
-                                color: const Color(0xFF0D0D12),
-                                fontSize: 16.5,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.3,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              activeTrack?.artist ??
-                                  (jamState.isHost
-                                      ? 'Pick a track below to start'
-                                      : 'Hosted by ${jamState.hostName}'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.plusJakartaSans(
-                                color: const Color(0xFF6E707C),
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-
-                            // Overlapping Participant Avatars + Heart Burst Trigger
-                            Row(
-                              children: [
-                                _OverlappingAvatarStack(
-                                  participants: jamState.participants,
-                                ),
-                                const SizedBox(width: 6),
-                                GestureDetector(
-                                  onTap: () => ref
-                                      .read(jamSessionProvider.notifier)
-                                      .triggerEmojiReaction('❤️'),
-                                  child: const Text(
-                                    '❤️',
-                                    style: TextStyle(fontSize: 15),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 10),
-
-                            // Split Light Pill (Listeners count | Copy Invite)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 9,
-                                vertical: 7,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFEBEBF0),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Row(
-                                children: [
-                                  const Icon(
-                                    Icons.people_alt_outlined,
-                                    size: 13,
-                                    color: Color(0xFF555763),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Expanded(
-                                    child: Text(
-                                      'Listeners (${jamState.participants.length} / ${jamState.maxParticipants})',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: GoogleFonts.plusJakartaSans(
-                                        color: const Color(0xFF23242B),
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ),
-                                  Container(
-                                    width: 1,
-                                    height: 12,
-                                    margin: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                    ),
-                                    color: const Color(0xFFD0D1DA),
-                                  ),
-                                  GestureDetector(
-                                    onTap: () =>
-                                        _copyRoomCode(jamState.roomCode),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        const Icon(
-                                          Icons.copy_rounded,
-                                          size: 12,
-                                          color: Color(0xFF454752),
-                                        ),
-                                        const SizedBox(width: 3),
-                                        Text(
-                                          'Invite',
-                                          style: GoogleFonts.plusJakartaSans(
-                                            color: const Color(0xFF23242B),
-                                            fontSize: 10.5,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
+                      const SizedBox(width: 6),
+                      Text(
+                        playerPlaying ? 'In sync' : 'Paused',
+                        style: GoogleFonts.plusJakartaSans(
+                          color: const Color(0xFF0A0A0E),
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12),
-
-                  // Scrubber + Host Controls (or Guest Read-Only Lock Pill)
-                  SliderTheme(
-                    data: SliderTheme.of(context).copyWith(
-                      trackHeight: 3,
-                      thumbShape: RoundSliderThumbShape(
-                        enabledThumbRadius: jamState.isHost ? 5.5 : 0,
-                      ),
-                      overlayShape: SliderComponentShape.noOverlay,
-                      activeTrackColor: const Color(0xFF111116),
-                      inactiveTrackColor: const Color(0xFFD8D8E0),
-                      disabledActiveTrackColor: const Color(0xFF111116),
-                      disabledInactiveTrackColor: const Color(0xFFD8D8E0),
-                    ),
-                    child: Slider(
-                      value: sliderVal,
-                      min: 0,
-                      max: sliderMax,
-                      onChanged: jamState.isHost
-                          ? (v) => setState(() => _pendingHostSeekMs = v)
-                          : null,
-                      onChangeEnd: jamState.isHost
-                          ? (v) {
-                              setState(() => _pendingHostSeekMs = null);
-                              ref.read(jamSessionProvider.notifier).hostSeekTo(
-                                    Duration(milliseconds: v.round()),
-                                  );
-                            }
-                          : null,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-
-                  if (jamState.isHost)
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        IconButton(
-                          visualDensity: VisualDensity.compact,
-                          onPressed: () => ref
-                              .read(jamSessionProvider.notifier)
-                              .hostSkipPrevious(),
-                          icon: const Icon(
-                            Icons.skip_previous_rounded,
-                            size: 26,
-                            color: Color(0xFF111116),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        GestureDetector(
-                          onTap: () => ref
-                              .read(jamSessionProvider.notifier)
-                              .hostPlayPause(),
-                          child: Container(
-                            width: 44,
-                            height: 44,
-                            decoration: const BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: Color(0xFF111116),
-                            ),
-                            child: Icon(
-                              playerPlaying
-                                  ? Icons.pause_rounded
-                                  : Icons.play_arrow_rounded,
-                              color: Colors.white,
-                              size: 24,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        IconButton(
-                          visualDensity: VisualDensity.compact,
-                          onPressed: () => ref
-                              .read(jamSessionProvider.notifier)
-                              .hostSkipNext(),
-                          icon: const Icon(
-                            Icons.skip_next_rounded,
-                            size: 26,
-                            color: Color(0xFF111116),
-                          ),
-                        ),
-                      ],
-                    )
-                  else
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 7,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFEBEBF0),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(
-                            Icons.lock_clock_rounded,
-                            size: 14,
-                            color: Color(0xFF343640),
-                          ),
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              'Host controls playback • Your audio stays synced',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.plusJakartaSans(
-                                color: const Color(0xFF343640),
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
+                ),
               ),
-            ),
-            const SizedBox(height: 18),
-
-            // 4. Clean Key-Value Hairline Table (like Skipass status / Pass duration / Accommodation)
-            _MetadataRow(
-              label: 'Sync status',
-              value: jamState.driftSummary,
-              highlightWarning: jamState.hostDisconnected ||
-                  jamState.connectionStatus == JamConnectionStatus.reconnecting,
-            ),
-            _MetadataRow(
-              label: 'Room code',
-              value: jamState.roomCode,
-              onTap: () => _copyRoomCode(jamState.roomCode),
-              trailingIcon: Icons.copy_rounded,
-            ),
-            _MetadataRow(
-              label: 'Host deck',
-              value:
-                  '${jamState.isHost ? 'You' : jamState.hostName} • ${jamState.transportMode.shortLabel}',
-              showBottomDivider: false,
-            ),
-            const SizedBox(height: 14),
-
-            // 5. Left-Accent Bar Live Chat & Emoji Callout (matching Senso-ji quote callout in Reference 1)
-            IntrinsicHeight(
+              const SizedBox(width: 10),
+              PressBounce(
+                onTap: () =>
+                    ref.read(jamSessionProvider.notifier).hostSkipNext(),
+                child: const _CircleBtn(
+                  icon: Icons.fast_forward_rounded,
+                  size: 40,
+                  iconSize: 19,
+                ),
+              ),
+              const SizedBox(width: 6),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                onPressed: playerCtrl.cycleRepeatMode,
+                icon: Icon(
+                  playerState.repeatMode == RepeatModeState.one
+                      ? Icons.repeat_one_rounded
+                      : Icons.repeat_rounded,
+                  size: 18,
+                  color: playerState.repeatMode != RepeatModeState.off
+                      ? Colors.white
+                      : Colors.white54,
+                ),
+              ),
+            ],
+          )
+        else
+          Center(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFF17171E),
+                borderRadius: BorderRadius.circular(20),
+                border:
+                    Border.all(color: Colors.white.withValues(alpha: 0.12)),
+              ),
               child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Container(
-                    width: 3.5,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
+                  const Icon(
+                    Icons.lock_clock_rounded,
+                    size: 15,
+                    color: Color(0xFF4ADE80),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      latestChat != null
-                          ? '${latestChat.senderName}: ${latestChat.message}'
-                          : 'Send a live note or tap a reaction below — everyone in ${jamState.roomName} sees it instantly.',
-                      style: GoogleFonts.plusJakartaSans(
-                        color: Colors.white.withValues(alpha: 0.78),
-                        fontSize: 12.5,
-                        height: 1.4,
-                        fontWeight: FontWeight.w500,
-                      ),
+                  const SizedBox(width: 7),
+                  Text(
+                    'Host controls playback • Your audio stays synced',
+                    style: GoogleFonts.plusJakartaSans(
+                      color: Colors.white70,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ],
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            // Compact Reaction Strip + Inline Chat Input
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: ['🔥', '❤️', '🎧', '✨', '🙌', '💥'].map((emoji) {
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: PressBounce(
-                      onTap: () => ref
-                          .read(jamSessionProvider.notifier)
-                          .triggerEmojiReaction(emoji),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF14141A),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.10),
-                          ),
-                        ),
-                        child:
-                            Text(emoji, style: const TextStyle(fontSize: 15)),
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _chatCtrl,
-                    style: const TextStyle(color: Colors.white, fontSize: 13),
-                    onSubmitted: (val) {
-                      if (val.trim().isEmpty) return;
-                      ref
-                          .read(jamSessionProvider.notifier)
-                          .sendChatMessage(val);
-                      _chatCtrl.clear();
-                    },
-                    decoration: _inputDecoration(
-                      hint: 'Message the room...',
-                      icon: Icons.chat_bubble_outline_rounded,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                IconButton.filled(
-                  onPressed: () {
-                    final txt = _chatCtrl.text.trim();
-                    if (txt.isEmpty) return;
-                    ref.read(jamSessionProvider.notifier).sendChatMessage(txt);
-                    _chatCtrl.clear();
-                  },
-                  style: IconButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: const Color(0xFF0A0A0E),
-                  ),
-                  icon: const Icon(Icons.arrow_upward_rounded, size: 18),
-                ),
-              ],
-            ),
-            const SizedBox(height: 24),
-
-            // 6. Numbered Vertical Timeline Queue (matching "Visit Log" 1 — 2 in Reference 1)
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Shared Queue',
-                  style: GoogleFonts.plusJakartaSans(
-                    color: Colors.white,
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.queue_music_rounded,
-                      size: 15,
-                      color: Color(0xFF7B7D8A),
-                    ),
-                    const SizedBox(width: 5),
-                    Text(
-                      '${jamState.sharedQueue.length} tracks',
-                      style: GoogleFonts.plusJakartaSans(
-                        color: const Color(0xFF7B7D8A),
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-
-            if (jamState.sharedQueue.isEmpty)
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF141419),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.08),
-                  ),
-                ),
-                child: Center(
-                  child: Text(
-                    'No tracks queued yet — tap "Add Song" below.',
-                    style: GoogleFonts.plusJakartaSans(
-                      color: const Color(0xFF8A8C99),
-                      fontSize: 12.5,
-                    ),
-                  ),
-                ),
-              )
-            else
-              for (int i = 0; i < jamState.sharedQueue.length; i++)
-                _TimelineQueueRow(
-                  index: i + 1,
-                  isLast: i == jamState.sharedQueue.length - 1,
-                  item: jamState.sharedQueue[i],
-                  isNowPlaying:
-                      jamState.sharedQueue[i].track.id == jamState.syncedTrackId,
-                  canRemove: jamState.isHost ||
-                      jamState.sharedQueue[i].addedByUserId == myUserId,
-                  onUpvote: () => ref
-                      .read(jamSessionProvider.notifier)
-                      .upvoteSong(jamState.sharedQueue[i].track.id),
-                  onRemove: () => ref
-                      .read(jamSessionProvider.notifier)
-                      .removeSongFromQueue(jamState.sharedQueue[i].track.id),
-                ),
-          ],
-        ),
-
-        // Floating White Pill CTA at bottom ("Open Skipass" style in Reference 1)
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 136 + bottomPadding,
-          child: Center(
-            child: PressBounce(
-              onTap: _openSongQueuePicker,
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 22,
-                  vertical: 12,
-                ),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF5F5F8),
-                  borderRadius: BorderRadius.circular(26),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.52),
-                      blurRadius: 20,
-                      offset: const Offset(0, 8),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.add_rounded,
-                      size: 18,
-                      color: Color(0xFF0C0C10),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      'Add Song',
-                      style: GoogleFonts.plusJakartaSans(
-                        color: const Color(0xFF0C0C10),
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ],
-                ),
               ),
             ),
           ),
-        ),
-      ],
-    );
-  }
+        const SizedBox(height: 10),
 
-  Widget _lightCardPlaceholder() {
-    return Container(
-      color: const Color(0xFFE2E2EA),
-      child: const Icon(
-        Icons.music_note_rounded,
-        color: Color(0xFF6E707E),
-        size: 34,
-      ),
+        // Scrubber
+        SliderTheme(
+          data: SliderTheme.of(context).copyWith(
+            trackHeight: 3,
+            thumbShape: RoundSliderThumbShape(
+              enabledThumbRadius: jamState.isHost ? 5.5 : 0,
+            ),
+            overlayShape: SliderComponentShape.noOverlay,
+            activeTrackColor: Colors.white,
+            inactiveTrackColor: const Color(0xFF23232B),
+            disabledActiveTrackColor: Colors.white70,
+            disabledInactiveTrackColor: const Color(0xFF23232B),
+          ),
+          child: Slider(
+            value: sliderVal,
+            min: 0,
+            max: sliderMax,
+            onChanged: jamState.isHost
+                ? (v) => setState(() => _pendingHostSeekMs = v)
+                : null,
+            onChangeEnd: jamState.isHost
+                ? (v) {
+                    setState(() => _pendingHostSeekMs = null);
+                    ref
+                        .read(jamSessionProvider.notifier)
+                        .hostSeekTo(Duration(milliseconds: v.round()));
+                  }
+                : null,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              _formatMs(displayPosMs),
+              style: GoogleFonts.jetBrainsMono(
+                color: const Color(0xFF7B7D8C),
+                fontSize: 11,
+              ),
+            ),
+            Text(
+              _formatMs(durationMs),
+              style: GoogleFonts.jetBrainsMono(
+                color: const Color(0xFF7B7D8C),
+                fontSize: 11,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 18),
+
+        // 6. Listeners Row (`Listeners (X / 10)`)
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'Listeners (${jamState.participants.length} / ${jamState.maxParticipants})',
+              style: GoogleFonts.plusJakartaSans(
+                color: Colors.white,
+                fontSize: 14.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            Text(
+              '${jamState.participants.length} active',
+              style: GoogleFonts.plusJakartaSans(
+                color: const Color(0xFF7B7D8C),
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        SizedBox(
+          height: 70,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: jamState.participants.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 14),
+            itemBuilder: (_, idx) {
+              final p = jamState.participants[idx];
+              final firstName = p.name.trim().split(' ').first;
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Stack(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(2),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: p.isHost
+                                ? Colors.white
+                                : Colors.white.withValues(alpha: 0.16),
+                            width: p.isHost ? 1.8 : 1.0,
+                          ),
+                        ),
+                        child: CircleAvatar(
+                          radius: 20,
+                          backgroundColor: const Color(0xFF1B1B22),
+                          backgroundImage: p.avatarUrl.isNotEmpty
+                              ? CachedNetworkImageProvider(p.avatarUrl)
+                              : null,
+                          child: p.avatarUrl.isEmpty
+                              ? Text(
+                                  p.name.isNotEmpty
+                                      ? p.name[0].toUpperCase()
+                                      : '?',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                )
+                              : null,
+                        ),
+                      ),
+                      Positioned(
+                        right: 1,
+                        bottom: 1,
+                        child: Container(
+                          width: 10,
+                          height: 10,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: p.isOnline
+                                ? const Color(0xFF4ADE80)
+                                : Colors.amber,
+                            border: Border.all(
+                              color: const Color(0xFF0A0A0D),
+                              width: 1.6,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    firstName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.plusJakartaSans(
+                      color: p.isHost ? Colors.white : Colors.white70,
+                      fontSize: 11,
+                      fontWeight: p.isHost ? FontWeight.w700 : FontWeight.w500,
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // 7. Segmented Pill Bar: Queue (N) | Chat
+        Container(
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: const Color(0xFF14141A),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+          ),
+          child: Row(
+            children: [
+              _ModePill(
+                label: 'Queue (${jamState.sharedQueue.length})',
+                icon: Icons.queue_music_rounded,
+                selected: _activeBottomTab == 0,
+                onTap: () => setState(() => _activeBottomTab = 0),
+              ),
+              const SizedBox(width: 4),
+              _ModePill(
+                label: 'Chat',
+                icon: Icons.chat_bubble_outline_rounded,
+                selected: _activeBottomTab == 1,
+                onTap: () => setState(() => _activeBottomTab = 1),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        if (_activeBottomTab == 0) ...[
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Up next • tap arrows to vote',
+                style: GoogleFonts.plusJakartaSans(
+                  color: const Color(0xFF7B7D8C),
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              PressBounce(
+                onTap: _openSongQueuePicker,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.add_rounded,
+                        size: 15,
+                        color: Color(0xFF0A0A0E),
+                      ),
+                      const SizedBox(width: 3),
+                      Text(
+                        'Add song',
+                        style: GoogleFonts.plusJakartaSans(
+                          color: const Color(0xFF0A0A0E),
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (jamState.sharedQueue.isEmpty)
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: const Color(0xFF131318),
+                borderRadius: BorderRadius.circular(16),
+                border:
+                    Border.all(color: Colors.white.withValues(alpha: 0.07)),
+              ),
+              child: Center(
+                child: Text(
+                  'Queue is empty. Tap "+ Add song" to add tracks.',
+                  style: GoogleFonts.plusJakartaSans(
+                    color: const Color(0xFF8B8D9B),
+                    fontSize: 12.5,
+                  ),
+                ),
+              ),
+            )
+          else
+            for (int i = 0; i < jamState.sharedQueue.length; i++)
+              _PartyQueueCard(
+                rank: i + 1,
+                item: jamState.sharedQueue[i],
+                isNowPlaying:
+                    jamState.sharedQueue[i].track.id == jamState.syncedTrackId,
+                canRemove: jamState.isHost ||
+                    jamState.sharedQueue[i].addedByUserId == myUserId,
+                onUpvote: () => ref
+                    .read(jamSessionProvider.notifier)
+                    .upvoteSong(jamState.sharedQueue[i].track.id),
+                onRemove: () => ref
+                    .read(jamSessionProvider.notifier)
+                    .removeSongFromQueue(jamState.sharedQueue[i].track.id),
+              ),
+        ] else ...[
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: ['🔥', '❤️', '🎧', '✨', '🙌', '💥'].map((emoji) {
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: PressBounce(
+                    onTap: () => ref
+                        .read(jamSessionProvider.notifier)
+                        .triggerEmojiReaction(emoji),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF15151C),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.08),
+                        ),
+                      ),
+                      child: Text(emoji, style: const TextStyle(fontSize: 16)),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xFF131318),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+            ),
+            child: Column(
+              children: [
+                if (jamState.chatMessages.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    child: Text(
+                      'No messages yet.',
+                      style: GoogleFonts.plusJakartaSans(
+                        color: const Color(0xFF7B7D8C),
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  )
+                else
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 200),
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: jamState.chatMessages.length,
+                      itemBuilder: (_, idx) {
+                        final m = jamState.chatMessages[idx];
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${m.senderName}: ',
+                                style: GoogleFonts.plusJakartaSans(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                              Expanded(
+                                child: Text(
+                                  m.message,
+                                  style: GoogleFonts.plusJakartaSans(
+                                    color: Colors.white70,
+                                    fontSize: 12.5,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _chatCtrl,
+                        style:
+                            const TextStyle(color: Colors.white, fontSize: 13),
+                        onSubmitted: (val) {
+                          if (val.trim().isEmpty) return;
+                          ref
+                              .read(jamSessionProvider.notifier)
+                              .sendChatMessage(val);
+                          _chatCtrl.clear();
+                        },
+                        decoration: _inputDecoration(
+                          hint: 'Message the party...',
+                          icon: Icons.chat_bubble_outline_rounded,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton.filled(
+                      onPressed: () {
+                        final txt = _chatCtrl.text.trim();
+                        if (txt.isEmpty) return;
+                        ref
+                            .read(jamSessionProvider.notifier)
+                            .sendChatMessage(txt);
+                        _chatCtrl.clear();
+                      },
+                      style: IconButton.styleFrom(
+                        backgroundColor: Colors.white,
+                        foregroundColor: const Color(0xFF0A0A0E),
+                      ),
+                      icon: const Icon(Icons.arrow_upward_rounded, size: 18),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
     );
   }
 
@@ -1360,27 +1314,27 @@ class _JamPartyScreenState extends ConsumerState<JamPartyScreen> {
       hintText: hint,
       hintStyle: TextStyle(
         color: Colors.white.withValues(alpha: 0.42),
-        fontSize: 12.5,
+        fontSize: 13,
       ),
       prefixIcon: Icon(
         icon,
         size: 17,
-        color: Colors.white.withValues(alpha: 0.62),
+        color: Colors.white.withValues(alpha: 0.60),
       ),
       filled: true,
-      fillColor: Colors.white.withValues(alpha: 0.06),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      fillColor: const Color(0xFF1A1A22),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.10)),
+        borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.09)),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.10)),
+        borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.09)),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.42)),
+        borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.36)),
       ),
     );
   }
@@ -1394,26 +1348,420 @@ class _JamPartyScreenState extends ConsumerState<JamPartyScreen> {
 }
 
 // -----------------------------------------------------------------------------
-// Supporting Visual Components
+// Party Settings Sheet (Right Panel of Reference Mockup)
 // -----------------------------------------------------------------------------
 
-class _SubtleGridPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.065)
-      ..strokeWidth = 0.7;
-    const step = 22.0;
-    for (double x = 0; x < size.width; x += step) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
-    }
-    for (double y = 0; y < size.height; y += step) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
-    }
-  }
+class _PartySettingsSheet extends ConsumerWidget {
+  final VoidCallback onCopyInvite;
+  final VoidCallback onShareInvite;
+  final Future<void> Function() onEndParty;
+  final Future<void> Function() onLeaveParty;
+
+  const _PartySettingsSheet({
+    required this.onCopyInvite,
+    required this.onShareInvite,
+    required this.onEndParty,
+    required this.onLeaveParty,
+  });
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final jamState = ref.watch(jamSessionProvider);
+    final myUserId = ref.watch(
+      authControllerProvider.select((s) => s.user?.id ?? 'local_user'),
+    );
+
+    return Container(
+      height: MediaQuery.of(context).size.height * 0.86,
+      padding: const EdgeInsets.fromLTRB(18, 12, 18, 22),
+      decoration: const BoxDecoration(
+        color: Color(0xFF0B0B0F),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+      ),
+      child: Column(
+        children: [
+          Container(
+            width: 38,
+            height: 4,
+            decoration: BoxDecoration(
+              color: Colors.white24,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              PressBounce(
+                onTap: () => Navigator.of(context).pop(),
+                child: const _CircleBtn(icon: Icons.arrow_back_rounded),
+              ),
+              Expanded(
+                child: Text(
+                  'Party settings',
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.plusJakartaSans(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 36),
+            ],
+          ),
+          const SizedBox(height: 18),
+          Expanded(
+            child: ListView(
+              physics: const BouncingScrollPhysics(),
+              children: [
+                // Invite Friends Card
+                _SettingsBlock(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Invite friends',
+                        style: GoogleFonts.plusJakartaSans(
+                          color: Colors.white,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Invite code',
+                                  style: GoogleFonts.plusJakartaSans(
+                                    color: const Color(0xFF8B8D9B),
+                                    fontSize: 11,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  jamState.roomCode,
+                                  style: GoogleFonts.jetBrainsMono(
+                                    color: Colors.white,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          PressBounce(
+                            onTap: onCopyInvite,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.08),
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: Text(
+                                'Copy code',
+                                style: GoogleFonts.plusJakartaSans(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          PressBounce(
+                            onTap: onShareInvite,
+                            child: const _CircleBtn(
+                              icon: Icons.share_rounded,
+                              size: 34,
+                              iconSize: 16,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                // Permissions & Room Info
+                _SettingsBlock(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Permissions & sync',
+                        style: GoogleFonts.plusJakartaSans(
+                          color: Colors.white,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      _PermissionLine(
+                        title: 'Host-only playback',
+                        subtitle: 'Only ${jamState.hostName} can play, pause, seek, or skip',
+                        enabled: true,
+                      ),
+                      const SizedBox(height: 8),
+                      _PermissionLine(
+                        title: 'Room capacity',
+                        subtitle:
+                            'Up to ${jamState.maxParticipants} listeners • ${jamState.driftSummary}',
+                        enabled: true,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                // Participants List
+                _SettingsBlock(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Participants',
+                            style: GoogleFonts.plusJakartaSans(
+                              color: Colors.white,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            '${jamState.participants.length} / ${jamState.maxParticipants}',
+                            style: GoogleFonts.jetBrainsMono(
+                              color: const Color(0xFF8B8D9B),
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      for (final p in jamState.participants)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Row(
+                            children: [
+                              CircleAvatar(
+                                radius: 17,
+                                backgroundColor: const Color(0xFF22222B),
+                                backgroundImage: p.avatarUrl.isNotEmpty
+                                    ? CachedNetworkImageProvider(p.avatarUrl)
+                                    : null,
+                                child: p.avatarUrl.isEmpty
+                                    ? Text(
+                                        p.name.isNotEmpty
+                                            ? p.name[0].toUpperCase()
+                                            : '?',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      )
+                                    : null,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      p.id == myUserId
+                                          ? '${p.name} (You)'
+                                          : p.name,
+                                      style: GoogleFonts.plusJakartaSans(
+                                        color: Colors.white,
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    Text(
+                                      p.isHost
+                                          ? 'Host'
+                                          : (p.isOnline
+                                              ? 'Online • ${p.latencyMs}ms'
+                                              : 'Reconnecting...'),
+                                      style: GoogleFonts.plusJakartaSans(
+                                        color: const Color(0xFF8B8D9B),
+                                        fontSize: 11.5,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (p.isHost)
+                                const Icon(
+                                  Icons.verified_user_outlined,
+                                  size: 16,
+                                  color: Colors.white70,
+                                ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+
+                if (jamState.isHost) ...[
+                  PressBounce(
+                    onTap: onEndParty,
+                    child: Container(
+                      width: double.infinity,
+                      height: 48,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFB71C24),
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Text(
+                        'End party for everyone',
+                        style: GoogleFonts.plusJakartaSans(
+                          color: Colors.white,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+
+                PressBounce(
+                  onTap: onLeaveParty,
+                  child: Container(
+                    width: double.infinity,
+                    height: 48,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF181820),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.10),
+                      ),
+                    ),
+                    child: Text(
+                      'Leave party',
+                      style: GoogleFonts.plusJakartaSans(
+                        color: Colors.white,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsBlock extends StatelessWidget {
+  final Widget child;
+  const _SettingsBlock({required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFF14141A),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+      ),
+      child: child,
+    );
+  }
+}
+
+class _PermissionLine extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final bool enabled;
+
+  const _PermissionLine({
+    required this.title,
+    required this.subtitle,
+    required this.enabled,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: GoogleFonts.plusJakartaSans(
+                  color: Colors.white,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              Text(
+                subtitle,
+                style: GoogleFonts.plusJakartaSans(
+                  color: const Color(0xFF8B8D9B),
+                  fontSize: 11.5,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Icon(
+          enabled ? Icons.check_circle_rounded : Icons.circle_outlined,
+          size: 18,
+          color: enabled ? Colors.white : Colors.white38,
+        ),
+      ],
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Supporting Widgets
+// -----------------------------------------------------------------------------
+
+class _CircleBtn extends StatelessWidget {
+  final IconData icon;
+  final double size;
+  final double iconSize;
+
+  const _CircleBtn({
+    required this.icon,
+    this.size = 36,
+    this.iconSize = 18,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: const Color(0xFF17171E),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+      ),
+      child: Icon(icon, size: iconSize, color: Colors.white),
+    );
+  }
 }
 
 class _ModePill extends StatelessWidget {
@@ -1435,13 +1783,11 @@ class _ModePill extends StatelessWidget {
       child: GestureDetector(
         onTap: onTap,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
+          duration: const Duration(milliseconds: 160),
           padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
           decoration: BoxDecoration(
-            color: selected
-                ? Colors.white.withValues(alpha: 0.16)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(14),
+            color: selected ? const Color(0xFF23232C) : Colors.transparent,
+            borderRadius: BorderRadius.circular(11),
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -1449,9 +1795,7 @@ class _ModePill extends StatelessWidget {
               Icon(
                 icon,
                 size: 15,
-                color: selected
-                    ? Colors.white
-                    : Colors.white.withValues(alpha: 0.60),
+                color: selected ? Colors.white : const Color(0xFF7B7D8C),
               ),
               const SizedBox(width: 6),
               Flexible(
@@ -1460,9 +1804,7 @@ class _ModePill extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.plusJakartaSans(
-                    color: selected
-                        ? Colors.white
-                        : Colors.white.withValues(alpha: 0.65),
+                    color: selected ? Colors.white : const Color(0xFF7B7D8C),
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
                   ),
@@ -1476,53 +1818,132 @@ class _ModePill extends StatelessWidget {
   }
 }
 
-class _QueueStripThumb extends StatelessWidget {
-  final MusicTrack track;
-  final bool isFocused;
+class _PartyQueueCard extends StatelessWidget {
+  final int rank;
+  final JamQueueItem item;
+  final bool isNowPlaying;
+  final bool canRemove;
+  final VoidCallback onUpvote;
+  final VoidCallback onRemove;
 
-  const _QueueStripThumb({
-    required this.track,
-    required this.isFocused,
+  const _PartyQueueCard({
+    required this.rank,
+    required this.item,
+    required this.isNowPlaying,
+    required this.canRemove,
+    required this.onUpvote,
+    required this.onRemove,
   });
 
   @override
   Widget build(BuildContext context) {
-    final w = isFocused ? 58.0 : 46.0;
-    final h = isFocused ? 72.0 : 56.0;
-
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 220),
-      width: w,
-      height: h,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(13),
-        border: Border.all(
-          color: isFocused
-              ? Colors.white
-              : Colors.white.withValues(alpha: 0.14),
-          width: isFocused ? 1.8 : 1.0,
-        ),
-      ),
-      child: Opacity(
-        opacity: isFocused ? 1.0 : 0.55,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(11.5),
-          child: track.coverUrl.isNotEmpty
-              ? CachedNetworkImage(
-                  imageUrl: track.coverUrl,
-                  fit: BoxFit.cover,
-                  errorWidget: (_, __, ___) =>
-                      Container(color: const Color(0xFF1A1A22)),
-                )
-              : Container(
-                  color: const Color(0xFF1A1A22),
-                  child: const Icon(
-                    Icons.music_note_rounded,
-                    color: Colors.white54,
-                    size: 18,
-                  ),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 24,
+            child: Text(
+              '$rank',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.jetBrainsMono(
+                color: isNowPlaying ? Colors.white : const Color(0xFF7B7D8C),
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Container(
+              padding: const EdgeInsets.all(9),
+              decoration: BoxDecoration(
+                color: const Color(0xFF131318),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: isNowPlaying
+                      ? Colors.white.withValues(alpha: 0.24)
+                      : Colors.white.withValues(alpha: 0.07),
                 ),
-        ),
+              ),
+              child: Row(
+                children: [
+                  _TrackArtworkBox(coverUrl: item.track.coverUrl, size: 44),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          item.track.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.plusJakartaSans(
+                            color: Colors.white,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${item.track.artist} • Added by ${item.addedBy}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.plusJakartaSans(
+                            color: const Color(0xFF7D7F8E),
+                            fontSize: 11.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  InkWell(
+                    onTap: onUpvote,
+                    borderRadius: BorderRadius.circular(8),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 4,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.arrow_upward_rounded,
+                            size: 14,
+                            color: Colors.white70,
+                          ),
+                          const SizedBox(width: 2),
+                          Text(
+                            '${item.upvotes}',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (canRemove && !isNowPlaying)
+                    InkWell(
+                      onTap: onRemove,
+                      borderRadius: BorderRadius.circular(8),
+                      child: const Padding(
+                        padding: EdgeInsets.all(4),
+                        child: Icon(
+                          Icons.close_rounded,
+                          size: 15,
+                          color: Color(0xFF7D7F8E),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1535,11 +1956,11 @@ class _OverlappingAvatarStack extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final visible = participants.take(5).toList();
+    final visible = participants.take(4).toList();
     if (visible.isEmpty) return const SizedBox.shrink();
 
-    const size = 26.0;
-    const overlap = 18.0;
+    const size = 24.0;
+    const overlap = 16.0;
     final totalWidth = size + (visible.length - 1) * overlap;
 
     return SizedBox(
@@ -1555,10 +1976,10 @@ class _OverlappingAvatarStack extends StatelessWidget {
                 height: size,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: const Color(0xFF20212A),
+                  color: const Color(0xFF23232D),
                   border: Border.all(
-                    color: const Color(0xFFF7F7FA),
-                    width: 2,
+                    color: const Color(0xFF131318),
+                    width: 1.8,
                   ),
                 ),
                 child: ClipOval(
@@ -1584,293 +2005,9 @@ class _OverlappingAvatarStack extends StatelessWidget {
         name.isNotEmpty ? name[0].toUpperCase() : '?',
         style: GoogleFonts.plusJakartaSans(
           color: Colors.white,
-          fontSize: 10.5,
+          fontSize: 10,
           fontWeight: FontWeight.w800,
         ),
-      ),
-    );
-  }
-}
-
-class _MetadataRow extends StatelessWidget {
-  final String label;
-  final String value;
-  final bool showBottomDivider;
-  final bool highlightWarning;
-  final VoidCallback? onTap;
-  final IconData? trailingIcon;
-
-  const _MetadataRow({
-    required this.label,
-    required this.value,
-    this.showBottomDivider = true,
-    this.highlightWarning = false,
-    this.onTap,
-    this.trailingIcon,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final row = Padding(
-      padding: const EdgeInsets.symmetric(vertical: 11),
-      child: Row(
-        children: [
-          Text(
-            label,
-            style: GoogleFonts.plusJakartaSans(
-              color: const Color(0xFF7B7D8A),
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                Flexible(
-                  child: Text(
-                    value,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.right,
-                    style: GoogleFonts.plusJakartaSans(
-                      color: highlightWarning ? Colors.amber : Colors.white,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                if (trailingIcon != null) ...[
-                  const SizedBox(width: 6),
-                  Icon(
-                    trailingIcon,
-                    size: 13,
-                    color: Colors.white70,
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-
-    return Column(
-      children: [
-        if (onTap != null)
-          InkWell(onTap: onTap, child: row)
-        else
-          row,
-        if (showBottomDivider)
-          Divider(
-            height: 1,
-            thickness: 0.7,
-            color: Colors.white.withValues(alpha: 0.09),
-          ),
-      ],
-    );
-  }
-}
-
-class _TimelineQueueRow extends StatelessWidget {
-  final int index;
-  final bool isLast;
-  final JamQueueItem item;
-  final bool isNowPlaying;
-  final bool canRemove;
-  final VoidCallback onUpvote;
-  final VoidCallback onRemove;
-
-  const _TimelineQueueRow({
-    required this.index,
-    required this.isLast,
-    required this.item,
-    required this.isNowPlaying,
-    required this.canRemove,
-    required this.onUpvote,
-    required this.onRemove,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Left numbered timeline node + vertical connector
-          SizedBox(
-            width: 32,
-            child: Column(
-              children: [
-                Container(
-                  width: 28,
-                  height: 28,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: isNowPlaying
-                        ? Colors.white
-                        : const Color(0xFF191920),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.14),
-                    ),
-                  ),
-                  child: Text(
-                    '$index',
-                    style: GoogleFonts.plusJakartaSans(
-                      color: isNowPlaying
-                          ? const Color(0xFF0A0A0E)
-                          : Colors.white,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                if (!isLast)
-                  Expanded(
-                    child: Container(
-                      width: 1.2,
-                      margin: const EdgeInsets.symmetric(vertical: 4),
-                      color: Colors.white.withValues(alpha: 0.12),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 10),
-
-          // Dark Rounded Queue Card (matching "Chez Vrony" card in Reference 1)
-          Expanded(
-            child: Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: const Color(0xFF15151B),
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(
-                  color: isNowPlaying
-                      ? Colors.white.withValues(alpha: 0.28)
-                      : Colors.white.withValues(alpha: 0.07),
-                ),
-              ),
-              child: Row(
-                children: [
-                  _TrackArtworkBox(coverUrl: item.track.coverUrl, size: 54),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          item.track.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.plusJakartaSans(
-                            color: Colors.white,
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          item.track.artist,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.plusJakartaSans(
-                            color: const Color(0xFF7D7F8D),
-                            fontSize: 11.5,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Row(
-                          children: [
-                            Container(
-                              width: 18,
-                              height: 18,
-                              alignment: Alignment.center,
-                              decoration: const BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: Color(0xFF282936),
-                              ),
-                              child: Text(
-                                item.addedBy.isNotEmpty
-                                    ? item.addedBy[0].toUpperCase()
-                                    : '?',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: Text(
-                                item.addedBy,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: GoogleFonts.plusJakartaSans(
-                                  color: Colors.white70,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  InkWell(
-                    onTap: onUpvote,
-                    borderRadius: BorderRadius.circular(10),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.arrow_upward_rounded,
-                            size: 13,
-                            color: Colors.white,
-                          ),
-                          const SizedBox(width: 2),
-                          Text(
-                            '${item.upvotes}',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  if (canRemove && !isNowPlaying)
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      tooltip: 'Remove',
-                      onPressed: onRemove,
-                      icon: const Icon(
-                        Icons.close_rounded,
-                        size: 16,
-                        color: Color(0xFF8A8C99),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -1886,9 +2023,9 @@ class _ErrorBanner extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: AppColors.liveCoral.withValues(alpha: 0.16),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.liveCoral.withValues(alpha: 0.48)),
+        color: AppColors.liveCoral.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.liveCoral.withValues(alpha: 0.45)),
       ),
       child: Row(
         children: [
@@ -1948,7 +2085,7 @@ class _TrackArtworkBox extends StatelessWidget {
 
   Widget _placeholder() {
     return Container(
-      color: const Color(0xFF22222B),
+      color: const Color(0xFF1F1F27),
       child: const Icon(Icons.music_note_rounded, color: Colors.white54),
     );
   }
@@ -2003,7 +2140,7 @@ class _JamSongSearchSheetState extends ConsumerState<_JamSongSearchSheet> {
       height: MediaQuery.of(context).size.height * 0.72,
       decoration: const BoxDecoration(
         color: Color(0xFF121218),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       child: Column(
         children: [

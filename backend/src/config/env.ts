@@ -15,6 +15,6 @@ export const env = {
   databaseUrl: requireEnv('DATABASE_URL'),
   jwtAccessSecret: requireEnv('JWT_ACCESS_SECRET'),
   jwtRefreshSecret: requireEnv('JWT_REFRESH_SECRET'),
-  jwtAccessExpiresIn: process.env.JWT_ACCESS_EXPIRES_IN?.trim() || '15m',
-  jwtRefreshExpiresDays: Number(process.env.JWT_REFRESH_EXPIRES_DAYS ?? 7),
+  jwtAccessExpiresIn: process.env.JWT_ACCESS_EXPIRES_IN?.trim() || '7d',
+  jwtRefreshExpiresDays: Number(process.env.JWT_REFRESH_EXPIRES_DAYS ?? 90),
 };

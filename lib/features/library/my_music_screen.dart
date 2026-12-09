@@ -183,14 +183,30 @@ class _MyMusicScreenState extends ConsumerState<MyMusicScreen> {
                   const SizedBox(width: 12),
                 ],
                 Expanded(
-                  child: Text(
-                    _selectedTab == 'Channels' ? 'Channels' : 'Library',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 26,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.5,
-                      color: Colors.white,
-                    ),
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          _selectedTab == 'Channels' ? 'Channels' : 'Library',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 26,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.6,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        '.',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 26,
+                          fontWeight: FontWeight.w800,
+                          color: const Color(0xFFFF2D3B),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 if (_selectedTab == 'Playlists')
@@ -294,18 +310,23 @@ class _MyMusicScreenState extends ConsumerState<MyMusicScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: selected ? Colors.white : const Color(0xFF17171E),
-                      borderRadius: BorderRadius.circular(10),
+                      color: selected ? Colors.white : const Color(0xFF141418),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: selected
+                            ? Colors.white
+                            : Colors.white.withValues(alpha: 0.08),
+                      ),
                     ),
                     child: Text(
                       label,
                       style: GoogleFonts.plusJakartaSans(
-                        fontSize: 13,
+                        fontSize: 12.5,
                         fontWeight:
-                            selected ? FontWeight.w700 : FontWeight.w500,
+                            selected ? FontWeight.w700 : FontWeight.w600,
                         color: selected
-                            ? const Color(0xFF09090C)
-                            : const Color(0xFF8E8E99),
+                            ? const Color(0xFF08080A)
+                            : const Color(0xFF8A8C98),
                       ),
                     ),
                   ),

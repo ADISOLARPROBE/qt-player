@@ -251,29 +251,38 @@ class _WelcomeAuthScreenState extends ConsumerState<WelcomeAuthScreen> {
     final activeError = _localValidationError ?? authState.errorMessage;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF000000),
+      backgroundColor: const Color(0xFF08080A),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(26, 16, 26, 22),
           child: Column(
             children: [
-              // Top bar: centered emblem + right Server URL button
+              // Top bar: N-Music MELO brand mark + right Server URL button
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const SizedBox(width: 36),
-                  Container(
-                    width: 30,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Colors.white.withOpacity(0.95),
-                    ),
-                    child: const Icon(
-                      Icons.person_add_alt_1_rounded,
-                      size: 16,
-                      color: Color(0xFF000000),
-                    ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'M E L O',
+                        style: GoogleFonts.jetBrainsMono(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 1.8,
+                          color: Colors.white,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: const BoxDecoration(
+                          color: Color(0xFFFF2D3B),
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ],
                   ),
                   GestureDetector(
                     onTap: () =>
@@ -283,9 +292,9 @@ class _WelcomeAuthScreenState extends ConsumerState<WelcomeAuthScreen> {
                       height: 36,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: const Color(0xFF141419),
+                        color: const Color(0xFF141418),
                         border: Border.all(
-                          color: Colors.white.withOpacity(0.12),
+                          color: Colors.white.withValues(alpha: 0.10),
                         ),
                       ),
                       child: const Icon(
@@ -315,15 +324,28 @@ class _WelcomeAuthScreenState extends ConsumerState<WelcomeAuthScreen> {
               ),
 
               if (_mode == _AuthFormMode.welcome) ...[
-                Text(
-                  'Welcome',
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 34,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.8,
-                    color: Colors.white,
-                  ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      'Welcome',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 34,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.8,
+                        color: Colors.white,
+                      ),
+                    ),
+                    Text(
+                      '.',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 34,
+                        fontWeight: FontWeight.w800,
+                        color: const Color(0xFFFF2D3B),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 6),
                 Text(

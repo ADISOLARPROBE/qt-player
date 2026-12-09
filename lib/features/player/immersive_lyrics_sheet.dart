@@ -46,11 +46,13 @@ class ImmersiveLyricsSheet extends ConsumerStatefulWidget {
 
 class _ImmersiveLyricsSheetState extends ConsumerState<ImmersiveLyricsSheet> {
   final ScrollController _scrollController = ScrollController();
+  final Map<int, GlobalKey> _lineKeys = <int, GlobalKey>{};
   int _lastScrolledLineIndex = -1;
   bool _userIsScrolling = false;
   SyncedLyrics? _loadedLyrics;
   String? _loadedTrackId;
   bool _isLoading = true;
+  int _syncOffsetMs = 0;
 
   @override
   void initState() {
@@ -66,69 +68,54 @@ class _ImmersiveLyricsSheetState extends ConsumerState<ImmersiveLyricsSheet> {
     super.dispose();
   }
 
-  Future<void> _loadLyricsForCurrentTrack() async {
+  Future<void> _loadLyricsForCurrentTrack({bool forceRefresh = false}) async {
     if (!mounted) return;
     final playerState = ref.read(meloPlayerProvider);
     final activeTrack = widget.track ?? playerState.currentTrack;
     if (activeTrack == null) return;
 
-    if (_loadedTrackId == activeTrack.id && _loadedLyrics != null) {
+    if (!forceRefresh &&
+        _loadedTrackId == activeTrack.id &&
+        _loadedLyrics != null) {
       return;
     }
 
     setState(() {
       _isLoading = true;
       _loadedTrackId = activeTrack.id;
+      _lastScrolledLineIndex = -1;
+      _syncOffsetMs = 0;
+      _lineKeys.clear();
     });
 
     try {
       final repo = ref.read(lyricsRepositoryProvider);
-      final dynamic result = await repo.getLyrics(activeTrack);
+      final result = await repo.getLyrics(
+        activeTrack,
+        forceRefresh: forceRefresh,
+      );
       if (!mounted) return;
-      if (result is SyncedLyrics && result.lines.isNotEmpty) {
-        setState(() {
-          _loadedLyrics = result;
-          _isLoading = false;
-        });
-        return;
-      }
+      setState(() {
+        _loadedLyrics = result;
+        _isLoading = false;
+      });
+      return;
     } catch (_) {}
 
     if (!mounted) return;
     setState(() {
-      _loadedLyrics = _buildCleanFallbackLyrics(activeTrack);
+      _loadedLyrics = SyncedLyrics(
+        trackId: activeTrack.id,
+        providerName: '',
+        isWordTimed: false,
+        lines: const <LyricLine>[],
+      );
       _isLoading = false;
     });
   }
 
-  SyncedLyrics _buildCleanFallbackLyrics(MusicTrack track) {
-    const sample = <String>[
-      'Whispers in the midnight breeze',
-      'Carrying dreams across the seas',
-      'Close my eyes and drift away',
-      'Silver shadows on the glass',
-      'Counting moments as they pass',
-      'Save this feeling for another day',
-      'No gravity to pull us down',
-      'Soft echoes through the quiet town',
-      'Lost inside the rhythm of the night',
-      'Every note is burning bright',
-    ];
-    final lines = List<LyricLine>.generate(sample.length, (i) {
-      final start = i * 5000;
-      return LyricLine(
-        startMs: start,
-        endMs: start + 5000,
-        text: sample[i],
-        words: const [],
-      );
-    });
-    return SyncedLyrics(
-      trackId: track.id,
-      providerName: '',
-      isWordTimed: false,
-      lines: lines,
-    );
+  GlobalKey _keyForLine(int index) {
+    return _lineKeys.putIfAbsent(index, () => GlobalKey());
   }
 
   void _autoScrollToActiveLine(int activeIndex) {
@@ -136,15 +123,26 @@ class _ImmersiveLyricsSheetState extends ConsumerState<ImmersiveLyricsSheet> {
     if (activeIndex < 0 || activeIndex == _lastScrolledLineIndex) return;
     _lastScrolledLineIndex = activeIndex;
 
-    const estimatedItemHeight = 76.0;
-    final targetOffset = ((activeIndex * estimatedItemHeight) - 130.0).clamp(
+    final ctx = _lineKeys[activeIndex]?.currentContext;
+    if (ctx != null) {
+      Scrollable.ensureVisible(
+        ctx,
+        alignment: 0.42,
+        duration: const Duration(milliseconds: 340),
+        curve: Curves.easeOutCubic,
+      );
+      return;
+    }
+
+    const estimatedItemHeight = 64.0;
+    final targetOffset = ((activeIndex * estimatedItemHeight) - 120.0).clamp(
       0.0,
       _scrollController.position.maxScrollExtent,
     );
 
     _scrollController.animateTo(
       targetOffset,
-      duration: const Duration(milliseconds: 380),
+      duration: const Duration(milliseconds: 340),
       curve: Curves.easeOutCubic,
     );
   }
@@ -173,9 +171,17 @@ class _ImmersiveLyricsSheetState extends ConsumerState<ImmersiveLyricsSheet> {
       });
     }
 
-    final lyrics = _loadedLyrics ?? _buildCleanFallbackLyrics(track);
-    final positionMs = playerState.position.inMilliseconds;
-    final activeIndex = lyrics.activeLineIndexAt(positionMs);
+    final lyrics = _loadedLyrics ??
+        SyncedLyrics(
+          trackId: track.id,
+          providerName: '',
+          isWordTimed: false,
+          lines: const <LyricLine>[],
+        );
+    final rawPositionMs = playerState.position.inMilliseconds;
+    final effectiveSyncMs = math.max(0, rawPositionMs + _syncOffsetMs);
+    final activeIndex =
+        lyrics.isEmpty ? -1 : lyrics.activeLineIndexAt(effectiveSyncMs);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _autoScrollToActiveLine(activeIndex);
@@ -185,7 +191,7 @@ class _ImmersiveLyricsSheetState extends ConsumerState<ImmersiveLyricsSheet> {
         ? playerState.duration.inMilliseconds
         : track.duration.inMilliseconds;
     final progress =
-        totalMs > 0 ? (positionMs / totalMs).clamp(0.0, 1.0) : 0.0;
+        totalMs > 0 ? (rawPositionMs / totalMs).clamp(0.0, 1.0) : 0.0;
 
     return SizedBox(
       height: MediaQuery.of(context).size.height,
@@ -241,13 +247,26 @@ class _ImmersiveLyricsSheetState extends ConsumerState<ImmersiveLyricsSheet> {
                           ),
                         ),
                       ),
-                      Text(
-                        'Lyrics',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
-                          color: Colors.white.withOpacity(0.88),
-                        ),
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'Lyrics',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white.withValues(alpha: 0.92),
+                            ),
+                          ),
+                          if (lyrics.providerName.isNotEmpty)
+                            Text(
+                              'Synced • ${lyrics.providerName}',
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 10.5,
+                                color: Colors.white.withValues(alpha: 0.56),
+                              ),
+                            ),
+                        ],
                       ),
                       PressBounce(
                         onTap: () => AddToPlaylistSheet.show(context, track),
@@ -264,6 +283,52 @@ class _ImmersiveLyricsSheetState extends ConsumerState<ImmersiveLyricsSheet> {
                   ),
                 ),
 
+                // Quick Timing Sync Offset Bar (-0.5s / +0.5s) for music video intros
+                if (!_isLoading && lyrics.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        _SyncNudgePill(
+                          label: '-0.5s',
+                          onTap: () => setState(() => _syncOffsetMs -= 500),
+                        ),
+                        const SizedBox(width: 8),
+                        GestureDetector(
+                          onTap: () => setState(() => _syncOffsetMs = 0),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              _syncOffsetMs == 0
+                                  ? 'Sync 0.0s'
+                                  : 'Sync ${_syncOffsetMs > 0 ? '+' : ''}${(_syncOffsetMs / 1000).toStringAsFixed(1)}s',
+                              style: GoogleFonts.jetBrainsMono(
+                                color: _syncOffsetMs == 0
+                                    ? Colors.white70
+                                    : Colors.white,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        _SyncNudgePill(
+                          label: '+0.5s',
+                          onTap: () => setState(() => _syncOffsetMs += 500),
+                        ),
+                      ],
+                    ),
+                  ),
+
                 // Middle Stage: Left Half-Disc with Circular Progress Arc + Right Scrolling Lyrics
                 Expanded(
                   child: Stack(
@@ -278,68 +343,114 @@ class _ImmersiveLyricsSheetState extends ConsumerState<ImmersiveLyricsSheet> {
                                   color: Colors.white70,
                                 ),
                               )
-                            : NotificationListener<ScrollNotification>(
-                                onNotification: (notification) {
-                                  if (notification is ScrollStartNotification &&
-                                      notification.dragDetails != null) {
-                                    _userIsScrolling = true;
-                                  } else if (notification
-                                      is ScrollEndNotification) {
-                                    Future<void>.delayed(
-                                      const Duration(seconds: 2),
-                                      () {
-                                        if (mounted) _userIsScrolling = false;
-                                      },
-                                    );
-                                  }
-                                  return false;
-                                },
-                                child: ListView.builder(
-                                  controller: _scrollController,
-                                  physics: const BouncingScrollPhysics(),
-                                  padding: const EdgeInsets.fromLTRB(
-                                    134,
-                                    90,
-                                    26,
-                                    110,
-                                  ),
-                                  itemCount: lyrics.lines.length,
-                                  itemBuilder: (context, index) {
-                                    final line = lyrics.lines[index];
-                                    final isActive = index == activeIndex;
-                                    return GestureDetector(
-                                      behavior: HitTestBehavior.opaque,
-                                      onTap: () {
-                                        HapticFeedback.selectionClick();
-                                        playerCtrl.seek(
-                                          Duration(milliseconds: line.startMs),
+                            : lyrics.isEmpty
+                                ? Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      134,
+                                      0,
+                                      28,
+                                      0,
+                                    ),
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'No synced lyrics found for this track yet.',
+                                          style: GoogleFonts.plusJakartaSans(
+                                            fontSize: 17,
+                                            fontWeight: FontWeight.w600,
+                                            color: Colors.white70,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 12),
+                                        FilledButton.tonalIcon(
+                                          onPressed: () =>
+                                              _loadLyricsForCurrentTrack(
+                                            forceRefresh: true,
+                                          ),
+                                          icon: const Icon(
+                                            Icons.refresh_rounded,
+                                            size: 16,
+                                          ),
+                                          label: const Text('Retry Lookup'),
+                                        ),
+                                      ],
+                                    ),
+                                  )
+                                : NotificationListener<ScrollNotification>(
+                                    onNotification: (notification) {
+                                      if (notification
+                                              is ScrollStartNotification &&
+                                          notification.dragDetails != null) {
+                                        _userIsScrolling = true;
+                                      } else if (notification
+                                          is ScrollEndNotification) {
+                                        Future<void>.delayed(
+                                          const Duration(seconds: 2),
+                                          () {
+                                            if (mounted) {
+                                              _userIsScrolling = false;
+                                            }
+                                          },
+                                        );
+                                      }
+                                      return false;
+                                    },
+                                    child: ListView.builder(
+                                      controller: _scrollController,
+                                      physics: const BouncingScrollPhysics(),
+                                      padding: const EdgeInsets.fromLTRB(
+                                        134,
+                                        90,
+                                        26,
+                                        110,
+                                      ),
+                                      itemCount: lyrics.lines.length,
+                                      itemBuilder: (context, index) {
+                                        final line = lyrics.lines[index];
+                                        final isActive = index == activeIndex;
+                                        return GestureDetector(
+                                          key: _keyForLine(index),
+                                          behavior: HitTestBehavior.opaque,
+                                          onTap: () {
+                                            HapticFeedback.selectionClick();
+                                            final seekMs = (line.startMs -
+                                                    _syncOffsetMs)
+                                                .clamp(0, math.max(0, totalMs))
+                                                .toInt();
+                                            playerCtrl.seek(
+                                              Duration(milliseconds: seekMs),
+                                            );
+                                          },
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              vertical: 14,
+                                            ),
+                                            child: AnimatedDefaultTextStyle(
+                                              duration: const Duration(
+                                                milliseconds: 220,
+                                              ),
+                                              style: GoogleFonts.plusJakartaSans(
+                                                fontSize: isActive ? 22 : 17.5,
+                                                fontWeight: isActive
+                                                    ? FontWeight.w700
+                                                    : FontWeight.w400,
+                                                height: 1.32,
+                                                color: isActive
+                                                    ? Colors.white
+                                                    : Colors.white
+                                                        .withValues(alpha: 0.34),
+                                              ),
+                                              child: Text(line.text),
+                                            ),
+                                          ),
                                         );
                                       },
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 14,
-                                        ),
-                                        child: AnimatedDefaultTextStyle(
-                                          duration:
-                                              const Duration(milliseconds: 240),
-                                          style: GoogleFonts.plusJakartaSans(
-                                            fontSize: isActive ? 22 : 17.5,
-                                            fontWeight: isActive
-                                                ? FontWeight.w600
-                                                : FontWeight.w400,
-                                            height: 1.32,
-                                            color: isActive
-                                                ? Colors.white
-                                                : Colors.white
-                                                    .withOpacity(0.32),
-                                          ),
-                                          child: Text(line.text),
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ),
+                                    ),
+                                  ),
                       ),
 
                       // Left-Edge Half-Visible Cover Disc + Progress Arc + Glowing Dot
@@ -500,6 +611,35 @@ class _ImmersiveLyricsSheetState extends ConsumerState<ImmersiveLyricsSheet> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _SyncNudgePill extends StatelessWidget {
+  final String label;
+  final VoidCallback onTap;
+
+  const _SyncNudgePill({required this.label, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Text(
+          label,
+          style: GoogleFonts.jetBrainsMono(
+            color: Colors.white,
+            fontSize: 10.5,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
       ),
     );
   }

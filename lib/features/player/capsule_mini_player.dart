@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,9 +8,8 @@ import '../../data/playback/local_library_service.dart';
 import '../../data/playback/melo_audio_handler.dart';
 import 'now_playing_screen.dart';
 
-/// Sleek charcoal floating mini-player bar inspired by the minimal dark reference UI:
-/// `[Rounded Square Cover]  Track Title / Artist     ★   ▶   ⏭`
-/// Uses granular `.select(...)` watches so 500ms position ticks only repaint the 2px progress bar.
+/// Consistent dark monochrome mini-player bar docked cleanly above the bottom navigation bar.
+/// Uses granular `.select(...)` selectors so 500ms position ticks only repaint the progress line.
 class CapsuleMiniPlayer extends ConsumerWidget {
   final VoidCallback? onTap;
   final VoidCallback? onOpenJam;
@@ -30,8 +27,8 @@ class CapsuleMiniPlayer extends ConsumerWidget {
     }
     Navigator.of(context).push(
       PageRouteBuilder<void>(
-        transitionDuration: const Duration(milliseconds: 300),
-        reverseTransitionDuration: const Duration(milliseconds: 240),
+        transitionDuration: const Duration(milliseconds: 280),
+        reverseTransitionDuration: const Duration(milliseconds: 220),
         pageBuilder: (context, animation, secondaryAnimation) {
           return const NowPlayingScreen();
         },
@@ -45,7 +42,7 @@ class CapsuleMiniPlayer extends ConsumerWidget {
             opacity: curved,
             child: SlideTransition(
               position: Tween<Offset>(
-                begin: const Offset(0, 0.08),
+                begin: const Offset(0, 0.07),
                 end: Offset.zero,
               ).animate(curved),
               child: child,
@@ -82,139 +79,131 @@ class CapsuleMiniPlayer extends ConsumerWidget {
         }
       },
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-            child: Container(
-              height: 62,
-              decoration: BoxDecoration(
-                color: const Color(0xFF191920).withValues(alpha: 0.94),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.08),
-                  width: 1,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.48),
-                    blurRadius: 18,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
+          borderRadius: BorderRadius.circular(14),
+          child: Container(
+            height: 58,
+            decoration: BoxDecoration(
+              color: const Color(0xFF151519),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.08),
+                width: 1,
               ),
-              child: Stack(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(9, 8, 10, 9),
-                    child: Row(
-                      children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(10),
-                          child: track.coverUrl.isNotEmpty
-                              ? CachedNetworkImage(
-                                  imageUrl: track.coverUrl,
-                                  width: 44,
-                                  height: 44,
-                                  fit: BoxFit.cover,
-                                  errorWidget: (_, __, ___) =>
-                                      _LocalCoverPlaceholder(),
-                                )
-                              : _LocalCoverPlaceholder(),
-                        ),
-                        const SizedBox(width: 11),
-                        Expanded(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                track.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 13.5,
-                                  height: 1.15,
-                                  fontWeight: FontWeight.w700,
-                                  color: Colors.white,
-                                ),
+            ),
+            child: Stack(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(9, 7, 10, 8),
+                  child: Row(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: track.coverUrl.isNotEmpty
+                            ? CachedNetworkImage(
+                                imageUrl: track.coverUrl,
+                                width: 42,
+                                height: 42,
+                                fit: BoxFit.cover,
+                                errorWidget: (_, __, ___) =>
+                                    _LocalCoverPlaceholder(),
+                              )
+                            : _LocalCoverPlaceholder(),
+                      ),
+                      const SizedBox(width: 11),
+                      Expanded(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              track.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 13.5,
+                                height: 1.15,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
                               ),
-                              const SizedBox(height: 2),
-                              Text(
-                                track.channelName,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 11.5,
-                                  height: 1.15,
-                                  fontWeight: FontWeight.w500,
-                                  color: const Color(0xFF848695),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        PressBounce(
-                          onTap: () => ref
-                              .read(libraryProvider.notifier)
-                              .toggleLike(track),
-                          child: Padding(
-                            padding: const EdgeInsets.all(6),
-                            child: Icon(
-                              isLiked
-                                  ? Icons.star_rounded
-                                  : Icons.star_outline_rounded,
-                              size: 21,
-                              color: isLiked ? Colors.white : Colors.white60,
                             ),
+                            const SizedBox(height: 2),
+                            Text(
+                              track.channelName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 11.5,
+                                height: 1.15,
+                                fontWeight: FontWeight.w500,
+                                color: const Color(0xFF828490),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      PressBounce(
+                        onTap: () => ref
+                            .read(libraryProvider.notifier)
+                            .toggleLike(track),
+                        child: Padding(
+                          padding: const EdgeInsets.all(6),
+                          child: Icon(
+                            isLiked
+                                ? Icons.favorite_rounded
+                                : Icons.favorite_border_rounded,
+                            size: 20,
+                            color: isLiked
+                                ? const Color(0xFFFF2D3B)
+                                : Colors.white70,
                           ),
                         ),
-                        PressBounce(
-                          onTap: playerCtrl.togglePlayPause,
-                          child: Padding(
-                            padding: const EdgeInsets.all(6),
-                            child: isBuffering
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: Colors.white,
-                                    ),
-                                  )
-                                : Icon(
-                                    isPlaying
-                                        ? Icons.pause_rounded
-                                        : Icons.play_arrow_rounded,
-                                    size: 25,
+                      ),
+                      PressBounce(
+                        onTap: playerCtrl.togglePlayPause,
+                        child: Padding(
+                          padding: const EdgeInsets.all(6),
+                          child: isBuffering
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
                                     color: Colors.white,
                                   ),
+                                )
+                              : Icon(
+                                  isPlaying
+                                      ? Icons.pause_rounded
+                                      : Icons.play_arrow_rounded,
+                                  size: 24,
+                                  color: Colors.white,
+                                ),
+                        ),
+                      ),
+                      PressBounce(
+                        onTap: playerCtrl.skipNext,
+                        child: const Padding(
+                          padding: EdgeInsets.all(4),
+                          child: Icon(
+                            Icons.skip_next_rounded,
+                            size: 20,
+                            color: Colors.white70,
                           ),
                         ),
-                        PressBounce(
-                          onTap: playerCtrl.skipNext,
-                          child: const Padding(
-                            padding: EdgeInsets.all(4),
-                            child: Icon(
-                              Icons.skip_next_rounded,
-                              size: 20,
-                              color: Colors.white70,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                  const Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    child: _MiniPlayerProgressBar(),
-                  ),
-                ],
-              ),
+                ),
+                const Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: _MiniPlayerProgressBar(),
+                ),
+              ],
             ),
           ),
         ),
@@ -243,7 +232,7 @@ class _MiniPlayerProgressBar extends ConsumerWidget {
       widthFactor: progress,
       child: Container(
         height: 2,
-        color: Colors.white.withValues(alpha: 0.85),
+        color: const Color(0xFFFF2D3B),
       ),
     );
   }
@@ -253,12 +242,12 @@ class _LocalCoverPlaceholder extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 44,
-      height: 44,
-      color: const Color(0xFF22222B),
+      width: 42,
+      height: 42,
+      color: const Color(0xFF202026),
       child: const Icon(
         Icons.music_note_rounded,
-        size: 20,
+        size: 19,
         color: Colors.white70,
       ),
     );

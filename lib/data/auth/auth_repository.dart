@@ -134,11 +134,14 @@ class AuthRepository {
         await tokenStorage.clearAuthSession();
         rethrow;
       }
-      if (err.isNetworkError) {
-        return tokenStorage.getCachedUser();
+      // Keep persistent login alive offline or during 5xx cold-start wakeups
+      final cached = await tokenStorage.getCachedUser();
+      if (cached != null) {
+        return cached;
       }
-      await tokenStorage.clearAuthSession();
       return null;
+    } catch (_) {
+      return tokenStorage.getCachedUser();
     }
   }
 

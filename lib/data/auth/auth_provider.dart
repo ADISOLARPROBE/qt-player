@@ -110,7 +110,8 @@ class AuthController extends StateNotifier<AuthState> {
     }
   }
 
-  /// Checks secure storage on app startup and restores the authenticated user.
+  /// Checks secure storage on app startup, restores cached user immediately for instant
+  /// zero-spinner launch (even offline), and revalidates tokens silently in the background.
   Future<void> restoreSession() async {
     try {
       final savedUrl = await _tokenStorage.getCustomApiBaseUrl();
@@ -123,6 +124,38 @@ class AuthController extends StateNotifier<AuthState> {
         }
       }
 
+      final accessToken = await _tokenStorage.getAccessToken();
+      final refreshToken = await _tokenStorage.getRefreshToken();
+      final hasTokens = (accessToken != null && accessToken.isNotEmpty) ||
+          (refreshToken != null && refreshToken.isEmpty == false);
+      final cachedUser = await _tokenStorage.getCachedUser();
+
+      if (!hasTokens) {
+        if (!mounted) return;
+        state = state.copyWith(
+          status: AuthStatus.unauthenticated,
+          clearUser: true,
+          apiBaseUrl: _apiClient.baseUrl,
+          clearError: true,
+        );
+        return;
+      }
+
+      // Optimistically restore authenticated UI immediately when cachedUser exists
+      if (cachedUser != null) {
+        if (!mounted) return;
+        _syncUserToLibrary(cachedUser);
+        state = state.copyWith(
+          status: AuthStatus.authenticated,
+          user: cachedUser,
+          apiBaseUrl: _apiClient.baseUrl,
+          clearError: true,
+        );
+        unawaited(_revalidateCachedSessionSilently());
+        return;
+      }
+
+      // Tokens exist without cachedUser — fetch profile synchronously
       final user = await _repository.restoreSession();
       if (!mounted) return;
 
@@ -144,23 +177,44 @@ class AuthController extends StateNotifier<AuthState> {
       }
     } on AuthApiException catch (err) {
       if (!mounted) return;
-      _ref.read(libraryProvider.notifier).signOutToWelcome();
-      state = state.copyWith(
-        status: AuthStatus.unauthenticated,
-        clearUser: true,
-        apiBaseUrl: _apiClient.baseUrl,
-        errorMessage: err.isUnauthorized
-            ? 'Your session has expired. Please log in again.'
-            : err.message,
-      );
+      if (err.isUnauthorized) {
+        _ref.read(libraryProvider.notifier).signOutToWelcome();
+        state = state.copyWith(
+          status: AuthStatus.unauthenticated,
+          clearUser: true,
+          apiBaseUrl: _apiClient.baseUrl,
+          errorMessage: 'Your session has expired. Please log in again.',
+        );
+      }
     } catch (_) {
       if (!mounted) return;
-      state = state.copyWith(
-        status: AuthStatus.unauthenticated,
-        clearUser: true,
-        apiBaseUrl: _apiClient.baseUrl,
-      );
+      if (!state.isAuthenticated) {
+        state = state.copyWith(
+          status: AuthStatus.unauthenticated,
+          clearUser: true,
+          apiBaseUrl: _apiClient.baseUrl,
+        );
+      }
     }
+  }
+
+  Future<void> _revalidateCachedSessionSilently() async {
+    try {
+      final freshUser = await _repository.getProfile();
+      if (!mounted || !state.isAuthenticated) return;
+      _syncUserToLibrary(freshUser);
+      state = state.copyWith(user: freshUser, clearError: true);
+    } on AuthApiException catch (err) {
+      if (!mounted) return;
+      if (err.isUnauthorized) {
+        // Double-check whether tokens were actually cleared by an explicit 401 refresh rejection
+        final remainingRefresh = await _tokenStorage.getRefreshToken();
+        if (remainingRefresh == null || remainingRefresh.isEmpty) {
+          _handleExpiredSession();
+        }
+      }
+      // Network errors or 5xx Render cold-start errors keep the user signed in!
+    } catch (_) {}
   }
 
   Future<bool> register({
@@ -258,7 +312,10 @@ class AuthController extends StateNotifier<AuthState> {
       state = state.copyWith(user: freshUser);
     } on AuthApiException catch (err) {
       if (err.isUnauthorized) {
-        _handleExpiredSession();
+        final remainingRefresh = await _tokenStorage.getRefreshToken();
+        if (remainingRefresh == null || remainingRefresh.isEmpty) {
+          _handleExpiredSession();
+        }
       }
     } catch (_) {}
   }

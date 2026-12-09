@@ -87,7 +87,7 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
     final isKeyboardVisible = bottomInset > 48;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF09090C),
+      backgroundColor: const Color(0xFF08080A),
       resizeToAvoidBottomInset: false,
       body: Stack(
         fit: StackFit.expand,
@@ -153,7 +153,7 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
                         curve: Curves.easeOutCubic,
                         child: showMiniPlayer
                             ? const Padding(
-                                padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+                                padding: EdgeInsets.only(bottom: 6),
                                 child: CapsuleMiniPlayer(),
                               )
                             : const SizedBox.shrink(),

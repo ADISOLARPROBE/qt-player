@@ -143,6 +143,13 @@ class _TestBackendHttpAdapter implements HttpClientAdapter {
     }
 
     if (method == 'POST' && path.endsWith('/api/auth/refresh')) {
+      if (simulateOffline) {
+        return _jsonResponse(503, <String, dynamic>{
+          'message': 'Server waking up (Render cold start)',
+        });
+      }
+      // Yield once so concurrent 401 interceptors overlap in flight
+      await Future<void>.delayed(Duration.zero);
       final refresh = data['refreshToken']?.toString() ?? '';
       if (!_validRefreshTokens.contains(refresh)) {
         return _jsonResponse(401, <String, dynamic>{
@@ -174,6 +181,11 @@ class _TestBackendHttpAdapter implements HttpClientAdapter {
     }
 
     if (path.endsWith('/api/user/me')) {
+      if (simulateOffline) {
+        return _jsonResponse(503, <String, dynamic>{
+          'message': 'Server waking up (Render cold start)',
+        });
+      }
       final email = _emailFromAuth(options);
       if (email == null) {
         return _jsonResponse(401, <String, dynamic>{
@@ -402,6 +414,61 @@ void main() {
     },
   );
 
+  test(
+    'Persistent login survives offline/503 cold start and concurrent 401 refresh calls',
+    () async {
+      final storage = InMemoryTokenStorage();
+      final httpAdapter = _TestBackendHttpAdapter();
+      final container1 = _createTestContainer(storage, httpAdapter);
+      addTearDown(container1.dispose);
+
+      await container1.read(authControllerProvider.notifier).register(
+            name: 'Persistent Listener',
+            email: 'stay@example.com',
+            password: 'password123',
+          );
+      expect(container1.read(authControllerProvider).isAuthenticated, isTrue);
+      final savedRefresh = await storage.getRefreshToken();
+      expect(savedRefresh, isNotNull);
+
+      // 1. Simulate app restart while offline / Render 503 cold-start & expired access token
+      httpAdapter.expireAccessTokens();
+      httpAdapter.simulateOffline = true;
+
+      final offlineRestart = _createTestContainer(storage, httpAdapter);
+      addTearDown(offlineRestart.dispose);
+      offlineRestart.read(authControllerProvider);
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+
+      // User stays signed in via cached profile + intact tokens (never logged out by 503!)
+      expect(
+        offlineRestart.read(authControllerProvider).isAuthenticated,
+        isTrue,
+      );
+      expect(
+        offlineRestart.read(authControllerProvider).user?.email,
+        'stay@example.com',
+      );
+      expect(await storage.getRefreshToken(), equals(savedRefresh));
+
+      // 2. Server comes back online while access token is expired -> fire 3 concurrent requests
+      httpAdapter.simulateOffline = false;
+      final sharedClient = AuthApiClient(
+        tokenStorage: storage,
+        httpClientAdapter: httpAdapter,
+      );
+      final responses = await Future.wait([
+        sharedClient.dio.get<Map<String, dynamic>>('/api/user/me'),
+        sharedClient.dio.get<Map<String, dynamic>>('/api/sync/bootstrap'),
+        sharedClient.dio.get<Map<String, dynamic>>('/api/user/me'),
+      ]);
+
+      expect(responses.every((r) => r.statusCode == 200), isTrue);
+      expect(await storage.getRefreshToken(), isNotNull);
+      expect(await storage.getRefreshToken(), isNot(equals(savedRefresh)));
+    },
+  );
+
   testWidgets(
     'JWT Auth, IndexedStack Navigation, Bounded Home, Library History, Jam Lobby & No Overflow on Narrow Viewport',
     (WidgetTester tester) async {
@@ -537,7 +604,7 @@ void main() {
       expect(find.textContaining('Midnight Mirage'), findsNothing);
       expect(find.text(sampleTrack.title), findsWidgets);
 
-      // 8. Switch to Party Lobby -> validate real room options, NO fake "Add Person" button, inline validation
+      // 8. Switch to Party Lobby -> validate simple Create/Join UI, NO fake "Add Person" button, inline validation
       await tester.tap(find.byIcon(Icons.podcasts_rounded));
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('Online Room Code'), findsOneWidget);
@@ -545,11 +612,6 @@ void main() {
       expect(find.text('Join Room'), findsOneWidget);
       expect(find.text('Add Person'), findsNothing);
 
-      await tester.drag(
-        find.byKey(const ValueKey('jam_lobby')),
-        const Offset(0, -320),
-      );
-      await tester.pump(const Duration(milliseconds: 250));
       await tester.tap(find.text('Join Room'));
       await tester.pump(const Duration(milliseconds: 250));
       expect(find.text('Enter a room code (e.g. JAM-7K9P).'), findsOneWidget);
@@ -638,7 +700,7 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 250));
 
-      expect(find.text('JAM-88KP'), findsOneWidget);
+      expect(find.textContaining('JAM-88KP'), findsOneWidget);
       expect(find.text('Listeners (2 / 10)'), findsOneWidget);
       expect(
         find.text('Host controls playback • Your audio stays synced'),

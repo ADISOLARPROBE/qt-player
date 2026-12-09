@@ -16,24 +16,35 @@ class AuthApiException implements Exception {
     this.statusCode,
   });
 
-  bool get isUnauthorized => statusCode == 401;
+  bool get isUnauthorized => statusCode == 401 || statusCode == 403;
 
-  bool get isNetworkError => code == 'NETWORK_ERROR';
+  bool get isNetworkError =>
+      code == 'NETWORK_ERROR' ||
+      (statusCode != null && statusCode! >= 500);
 
   @override
   String toString() => message;
 }
 
+/// Result of a `POST /api/auth/refresh` attempt so transient offline / 5xx wakeups
+/// never wipe a valid persistent login session.
+enum TokenRefreshOutcome {
+  refreshed,
+  invalidOrRevoked,
+  transientFailure,
+}
+
 /// Dio HTTP client configured with:
 /// 1. Automatic `Authorization: Bearer <accessToken>` header injection
-/// 2. Automatic `POST /api/auth/refresh` token rotation & request retry on `401`
-/// 3. Clean session-expiration callback when a refresh token is expired or revoked.
+/// 2. Single-flight mutex around `POST /api/auth/refresh` token rotation & request retry on `401`
+/// 3. Strict preservation of stored tokens on offline / 5xx errors (only revoking on explicit 401/403).
 class AuthApiClient {
   final TokenStorage tokenStorage;
   final VoidCallback? onSessionExpired;
   late final Dio dio;
   late final Dio _refreshDio;
   String _baseUrl;
+  Future<TokenRefreshOutcome>? _activeRefreshFuture;
 
   AuthApiClient({
     required this.tokenStorage,
@@ -61,7 +72,7 @@ class AuthApiClient {
     }
 
     dio.interceptors.add(
-      QueuedInterceptorsWrapper(
+      InterceptorsWrapper(
         onRequest: (options, handler) async {
           final skipAuth = options.extra['skipAuth'] == true;
           if (!skipAuth) {
@@ -75,15 +86,16 @@ class AuthApiClient {
         onError: (err, handler) async {
           final statusCode = err.response?.statusCode;
           final path = err.requestOptions.path;
-          final alreadyRetried = err.requestOptions.extra['retriedAfterRefresh'] == true;
+          final alreadyRetried =
+              err.requestOptions.extra['retriedAfterRefresh'] == true;
           final isAuthEndpoint = path.contains('/api/auth/login') ||
               path.contains('/api/auth/register') ||
               path.contains('/api/auth/refresh') ||
               path.contains('/api/auth/logout');
 
           if (statusCode == 401 && !alreadyRetried && !isAuthEndpoint) {
-            final refreshed = await tryRefreshTokens();
-            if (refreshed) {
+            final outcome = await refreshTokensWithOutcome();
+            if (outcome == TokenRefreshOutcome.refreshed) {
               final newAccessToken = await tokenStorage.getAccessToken();
               final retryOptions = err.requestOptions;
               retryOptions.extra['retriedAfterRefresh'] = true;
@@ -96,10 +108,11 @@ class AuthApiClient {
                 handler.next(retryErr);
                 return;
               }
-            } else {
+            } else if (outcome == TokenRefreshOutcome.invalidOrRevoked) {
               await tokenStorage.clearAuthSession();
               onSessionExpired?.call();
             }
+            // On transientFailure (offline / Render 502-504 wakeup), keep tokens intact!
           }
 
           handler.next(err);
@@ -124,11 +137,27 @@ class AuthApiClient {
         : trimmed;
   }
 
-  /// Calls `POST /api/auth/refresh` using the stored refresh token and saves the new pair.
+  /// Single-flight wrapper so concurrent 401 requests share one refresh rotation call.
+  Future<TokenRefreshOutcome> refreshTokensWithOutcome() {
+    final existing = _activeRefreshFuture;
+    if (existing != null) return existing;
+
+    final future = _performTokenRefresh().whenComplete(() {
+      _activeRefreshFuture = null;
+    });
+    _activeRefreshFuture = future;
+    return future;
+  }
+
   Future<bool> tryRefreshTokens() async {
+    final outcome = await refreshTokensWithOutcome();
+    return outcome == TokenRefreshOutcome.refreshed;
+  }
+
+  Future<TokenRefreshOutcome> _performTokenRefresh() async {
     final refreshToken = await tokenStorage.getRefreshToken();
     if (refreshToken == null || refreshToken.isEmpty) {
-      return false;
+      return TokenRefreshOutcome.invalidOrRevoked;
     }
 
     try {
@@ -150,12 +179,18 @@ class AuthApiClient {
               AuthUser.fromJson(body['user'] as Map<String, dynamic>),
             );
           }
-          return true;
+          return TokenRefreshOutcome.refreshed;
         }
       }
-      return false;
+      return TokenRefreshOutcome.transientFailure;
+    } on DioException catch (err) {
+      final code = err.response?.statusCode;
+      if (code == 401 || code == 403) {
+        return TokenRefreshOutcome.invalidOrRevoked;
+      }
+      return TokenRefreshOutcome.transientFailure;
     } catch (_) {
-      return false;
+      return TokenRefreshOutcome.transientFailure;
     }
   }
 
@@ -188,16 +223,17 @@ class AuthApiClient {
       );
     }
 
-    if (status == 401) {
-      return const AuthApiException(
+    if (status == 401 || status == 403) {
+      return AuthApiException(
         message: 'Invalid credentials or expired session. Please log in again.',
         code: 'UNAUTHORIZED',
-        statusCode: 401,
+        statusCode: status,
       );
     }
 
     return AuthApiException(
-      message: 'Request failed${status != null ? ' (HTTP $status)' : ''}. Please try again.',
+      message:
+          'Request failed${status != null ? ' (HTTP $status)' : ''}. Please try again.',
       code: 'AUTH_ERROR',
       statusCode: status,
     );

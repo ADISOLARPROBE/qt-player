@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:hive_flutter/hive_flutter.dart';
 
 import 'auth_user.dart';
 
@@ -13,7 +14,7 @@ const String kDefaultAuthApiBaseUrl = String.fromEnvironment(
 );
 
 /// Abstraction over secure key-value storage so production uses Android Keystore / iOS Keychain
-/// and tests can inject [InMemoryTokenStorage] without platform channel mocks.
+/// (with resilient local Hive mirror fallback on OEM devices) and tests inject [InMemoryTokenStorage].
 abstract class TokenStorage {
   Future<String?> getAccessToken();
   Future<String?> getRefreshToken();
@@ -28,39 +29,89 @@ abstract class TokenStorage {
   Future<void> saveCustomApiBaseUrl(String baseUrl);
 }
 
-/// Encrypted token storage backed by `flutter_secure_storage`.
+/// Encrypted token storage backed by `flutter_secure_storage` with a synchronized Hive
+/// fallback mirror so OEM Android Keystore cold-boot hiccups never drop a user's persistent login.
 class SecureTokenStorage implements TokenStorage {
   static const String _kAccessTokenKey = 'qt_auth_access_token';
   static const String _kRefreshTokenKey = 'qt_auth_refresh_token';
   static const String _kCachedUserKey = 'qt_auth_cached_user';
   static const String _kApiBaseUrlKey = 'qt_auth_api_base_url';
+  static const String _kHiveMirrorBox = 'melo_user_profile_v1';
 
   final FlutterSecureStorage _storage;
 
   const SecureTokenStorage({FlutterSecureStorage? storage})
       : _storage = storage ??
             const FlutterSecureStorage(
-              aOptions: AndroidOptions(encryptedSharedPreferences: true),
+              aOptions: AndroidOptions(
+                encryptedSharedPreferences: true,
+                resetOnError: true,
+              ),
             );
 
-  @override
-  Future<String?> getAccessToken() => _storage.read(key: _kAccessTokenKey);
+  Box<dynamic>? _hiveBoxOrNull() {
+    try {
+      if (Hive.isBoxOpen(_kHiveMirrorBox)) {
+        return Hive.box<dynamic>(_kHiveMirrorBox);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<String?> _readResilient(String key) async {
+    try {
+      final val = await _storage.read(key: key);
+      if (val != null && val.isNotEmpty) {
+        return val;
+      }
+    } catch (_) {}
+
+    final fallback = _hiveBoxOrNull()?.get(key)?.toString();
+    if (fallback != null && fallback.isNotEmpty) {
+      try {
+        await _storage.write(key: key, value: fallback);
+      } catch (_) {}
+      return fallback;
+    }
+    return null;
+  }
+
+  Future<void> _writeResilient(String key, String value) async {
+    try {
+      await _storage.write(key: key, value: value);
+    } catch (_) {}
+    try {
+      await _hiveBoxOrNull()?.put(key, value);
+    } catch (_) {}
+  }
+
+  Future<void> _deleteResilient(String key) async {
+    try {
+      await _storage.delete(key: key);
+    } catch (_) {}
+    try {
+      await _hiveBoxOrNull()?.delete(key);
+    } catch (_) {}
+  }
 
   @override
-  Future<String?> getRefreshToken() => _storage.read(key: _kRefreshTokenKey);
+  Future<String?> getAccessToken() => _readResilient(_kAccessTokenKey);
+
+  @override
+  Future<String?> getRefreshToken() => _readResilient(_kRefreshTokenKey);
 
   @override
   Future<void> saveTokens({
     required String accessToken,
     required String refreshToken,
   }) async {
-    await _storage.write(key: _kAccessTokenKey, value: accessToken);
-    await _storage.write(key: _kRefreshTokenKey, value: refreshToken);
+    await _writeResilient(_kAccessTokenKey, accessToken);
+    await _writeResilient(_kRefreshTokenKey, refreshToken);
   }
 
   @override
   Future<AuthUser?> getCachedUser() async {
-    final raw = await _storage.read(key: _kCachedUserKey);
+    final raw = await _readResilient(_kCachedUserKey);
     if (raw == null || raw.isEmpty) return null;
     try {
       final map = jsonDecode(raw) as Map<String, dynamic>;
@@ -72,26 +123,26 @@ class SecureTokenStorage implements TokenStorage {
 
   @override
   Future<void> saveCachedUser(AuthUser user) async {
-    await _storage.write(key: _kCachedUserKey, value: jsonEncode(user.toJson()));
+    await _writeResilient(_kCachedUserKey, jsonEncode(user.toJson()));
   }
 
   @override
   Future<void> clearAuthSession() async {
-    await _storage.delete(key: _kAccessTokenKey);
-    await _storage.delete(key: _kRefreshTokenKey);
-    await _storage.delete(key: _kCachedUserKey);
+    await _deleteResilient(_kAccessTokenKey);
+    await _deleteResilient(_kRefreshTokenKey);
+    await _deleteResilient(_kCachedUserKey);
   }
 
   @override
-  Future<String?> getCustomApiBaseUrl() => _storage.read(key: _kApiBaseUrlKey);
+  Future<String?> getCustomApiBaseUrl() => _readResilient(_kApiBaseUrlKey);
 
   @override
   Future<void> saveCustomApiBaseUrl(String baseUrl) async {
     final clean = baseUrl.trim();
     if (clean.isEmpty) {
-      await _storage.delete(key: _kApiBaseUrlKey);
+      await _deleteResilient(_kApiBaseUrlKey);
     } else {
-      await _storage.write(key: _kApiBaseUrlKey, value: clean);
+      await _writeResilient(_kApiBaseUrlKey, clean);
     }
   }
 }

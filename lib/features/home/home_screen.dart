@@ -45,7 +45,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   String _selectedTab = 'All';
   int _curatedPageIndex = 0;
-  ArtworkPalette? _carouselPalette;
   static const int _songsPerPage = 20;
 
   static const List<String> _tabs = [
@@ -121,9 +120,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final currentTrackId = ref.watch(
       meloPlayerProvider.select((s) => s.currentTrack?.id),
     );
-    final isPlayingNow = ref.watch(
-      meloPlayerProvider.select((s) => s.isPlaying),
-    );
     final userAvatarUrl = ref.watch(
       libraryProvider.select((s) => s.userAvatarUrl),
     );
@@ -163,304 +159,320 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final pageStart = safePage * _songsPerPage;
     final pageSongs = curatedPool.skip(pageStart).take(_songsPerPage).toList();
 
-    final fallbackPalette = carouselPool.isNotEmpty
-        ? ArtworkPaletteExtractor.extractFromSeed(
-            '${carouselPool[carouselPool.length ~/ 2].id}_${carouselPool[carouselPool.length ~/ 2].title}',
-          )
-        : ArtworkPalette.defaultPalette;
-    final heroPalette = _carouselPalette ?? fallbackPalette;
-
-    // Favorite & Quick-Pick square covers (Image 2 "Favorite" section)
+    // Favorite & Recently Played square covers (N-Music "Recently Played" row)
     final favSeen = <String>{};
     final favoriteShowcase = <MusicTrack>[];
-    for (final t in [...likedTracks, ...recentlyPlayed, ...curatedPool]) {
+    for (final t in [...recentlyPlayed, ...likedTracks, ...curatedPool]) {
       if (favSeen.add(t.id)) {
         favoriteShowcase.add(t);
         if (favoriteShowcase.length >= 8) break;
       }
     }
 
-    // "You might like" horizontal tagged picks (Image 1 section)
+    // "Made for You" horizontal picks (N-Music section)
     final mightLikePicks = curatedPool.skip(3).take(8).toList();
 
     return ColoredBox(
-      color: const Color(0xFF060608),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          // Soft warm artwork-reactive glow behind the center square cover
-          Positioned(
-            top: -20,
-            left: -40,
-            right: -40,
-            height: 410,
-            child: IgnorePointer(
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 520),
-                curve: Curves.easeOutCubic,
-                decoration: BoxDecoration(
-                  gradient: RadialGradient(
-                    center: const Alignment(0, -0.08),
-                    radius: 0.88,
-                    colors: [
-                      heroPalette.ambientTopColor.withValues(alpha: 0.28),
-                      heroPalette.dominantColor.withValues(alpha: 0.14),
-                      Colors.transparent,
-                    ],
-                    stops: const [0.0, 0.52, 1.0],
-                  ),
-                ),
-              ),
-            ),
+      color: const Color(0xFF08080A),
+      child: SafeArea(
+        bottom: false,
+        child: CustomScrollView(
+          controller: _scrollController,
+          physics: const BouncingScrollPhysics(
+            parent: AlwaysScrollableScrollPhysics(),
           ),
-          SafeArea(
-            bottom: false,
-            child: CustomScrollView(
-              controller: _scrollController,
-              physics: const BouncingScrollPhysics(
-                parent: AlwaysScrollableScrollPhysics(),
-              ),
-              slivers: [
-                // 1. Minimal Top Bar (Reference 2: Left Avatar • Sleek Search • Right Tune Circle)
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 10, 18, 8),
-                    child: Row(
+          slivers: [
+            // 1. N-Music Top Brand Bar: Dot-Matrix Wordmark + Equalizer + Profile Avatar
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
+                child: Row(
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        PressBounce(
-                          onTap: () => widget.onOpenProfile?.call(),
-                          child: Container(
-                            width: 38,
-                            height: 38,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: const Color(0xFF16161D),
-                              border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.14),
-                              ),
-                            ),
-                            child: ClipOval(
-                              child: AvatarImage(
-                                pathOrUrl: userAvatarUrl,
-                                size: 38,
-                                iconSize: 18,
-                              ),
-                            ),
+                        Text(
+                          'M E L O',
+                          style: GoogleFonts.jetBrainsMono(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1.8,
+                            color: Colors.white,
                           ),
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: PressBounce(
-                            onTap: () => _openSearch(context),
-                            child: Container(
-                              height: 38,
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 13),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF14141B),
-                                borderRadius: BorderRadius.circular(19),
-                                border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.08),
-                                ),
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    Icons.search_rounded,
-                                    size: 17,
-                                    color: Colors.white.withValues(alpha: 0.56),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      'Search Songs & Channels',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: GoogleFonts.plusJakartaSans(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w500,
-                                        color: Colors.white
-                                            .withValues(alpha: 0.52),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        PressBounce(
-                          onTap: () => AudioLabEqSheet.show(context),
-                          child: Container(
-                            width: 38,
-                            height: 38,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: const Color(0xFF17171F),
-                              border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.10),
-                              ),
-                            ),
-                            child: const Icon(
-                              Icons.tune_rounded,
-                              size: 18,
-                              color: Colors.white70,
-                            ),
+                        const SizedBox(width: 5),
+                        Container(
+                          width: 6,
+                          height: 6,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFFF2D3B),
+                            shape: BoxShape.circle,
                           ),
                         ),
                       ],
                     ),
-                  ),
-                ),
-
-                // 2. Faded Horizontal Typographic Category Selector (Reference 1 "Songs  Recently played  Search")
-                SliverToBoxAdapter(
-                  child: SizedBox(
-                    height: 38,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      itemCount: _tabs.length,
-                      separatorBuilder: (_, __) => const SizedBox(width: 20),
-                      itemBuilder: (context, index) {
-                        final label = _tabs[index];
-                        final selected = _selectedTab == label;
-                        return GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => setState(() => _selectedTab = label),
-                          child: Center(
-                            child: AnimatedDefaultTextStyle(
-                              duration: const Duration(milliseconds: 180),
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: selected ? 16 : 14.5,
-                                fontWeight: selected
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                                letterSpacing: -0.2,
-                                color: selected
-                                    ? Colors.white
-                                    : const Color(0xFF565867),
-                              ),
-                              child: Text(label),
-                            ),
+                    const Spacer(),
+                    PressBounce(
+                      onTap: () => AudioLabEqSheet.show(context),
+                      child: Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: const Color(0xFF141418),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.09),
                           ),
-                        );
-                      },
+                        ),
+                        child: const Icon(
+                          Icons.tune_rounded,
+                          size: 17,
+                          color: Colors.white70,
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-
-                // 3. 3-Card Square Cover Stage + External Title/Artist + "Your rhythm" Pill Transport (Reference 2)
-                if (carouselPool.isNotEmpty)
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 6, bottom: 22),
-                      child: RepaintBoundary(
-                        child: _StackedCoverFlowCarousel(
-                          tracks: carouselPool,
-                          activeTrackId: currentTrackId,
-                          isPlayingNow: isPlayingNow,
-                          onPaletteChanged: (p) {
-                            if (_carouselPalette != p && mounted) {
-                              setState(() => _carouselPalette = p);
-                            }
-                          },
-                          onTogglePause: playerCtrl.togglePlayPause,
-                          onPlayTrack: (selected) => playerCtrl.playTrack(
-                            selected,
-                            newQueue: curatedPool.isNotEmpty
-                                ? curatedPool
-                                : carouselPool,
+                    const SizedBox(width: 10),
+                    PressBounce(
+                      onTap: () => widget.onOpenProfile?.call(),
+                      child: Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: const Color(0xFF141418),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.14),
+                          ),
+                        ),
+                        child: ClipOval(
+                          child: AvatarImage(
+                            pathOrUrl: userAvatarUrl,
+                            size: 36,
+                            iconSize: 17,
                           ),
                         ),
                       ),
                     ),
-                  )
-                else if (trendingAsync.isLoading)
-                  const SliverToBoxAdapter(
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(vertical: 42),
-                      child: Center(
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
+                  ],
+                ),
+              ),
+            ),
+
+            // 1B. Editorial Display Title ("Good Music Today.") + Search Pill
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 2, 20, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    RichText(
+                      text: TextSpan(
+                        text: 'Good\nMusic Today',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 28,
+                          fontWeight: FontWeight.w800,
+                          height: 1.14,
+                          letterSpacing: -0.7,
                           color: Colors.white,
                         ),
+                        children: const [
+                          TextSpan(
+                            text: '.',
+                            style: TextStyle(color: Color(0xFFFF2D3B)),
+                          ),
+                        ],
                       ),
                     ),
-                  ),
-
-                // 4A. "Favorite" Dark-Framed Square Cover Carousel (Reference 2)
-                if (_selectedTab == 'All' && favoriteShowcase.isNotEmpty) ...[
-                  SliverToBoxAdapter(
-                    child: _SectionHeader(
-                      title: 'Favorite',
-                      actionLabel: 'See all ›',
-                      onSeeAll: widget.onOpenLikedSongs,
-                    ),
-                  ),
-                  SliverToBoxAdapter(
-                    child: SizedBox(
-                      height: 174,
-                      child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        physics: const BouncingScrollPhysics(),
-                        padding: const EdgeInsets.symmetric(horizontal: 18),
-                        itemCount: favoriteShowcase.length,
-                        separatorBuilder: (_, __) => const SizedBox(width: 12),
-                        itemBuilder: (context, index) {
-                          final track = favoriteShowcase[index];
-                          final isCurrent = track.id == currentTrackId;
-                          return _FramedSquareSongCard(
-                            track: track,
-                            isCurrent: isCurrent,
-                            onTap: () => playerCtrl.playTrack(
-                              track,
-                              newQueue: favoriteShowcase,
+                    const SizedBox(height: 14),
+                    PressBounce(
+                      onTap: () => _openSearch(context),
+                      child: Container(
+                        height: 42,
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF141418),
+                          borderRadius: BorderRadius.circular(21),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.08),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.search_rounded,
+                              size: 18,
+                              color: Colors.white.withValues(alpha: 0.52),
                             ),
-                          );
-                        },
-                      ),
-                    ),
-                  ),
-                  const SliverToBoxAdapter(child: SizedBox(height: 24)),
-                ],
-
-                // 4B. "You might like" Horizontal Genre-Tagged Cards (Reference 1)
-                if (_selectedTab == 'All' && mightLikePicks.isNotEmpty) ...[
-                  SliverToBoxAdapter(
-                    child: _SectionHeader(
-                      title: 'You might like',
-                      actionLabel: 'SEE ALL',
-                      onSeeAll: () => setState(() => _selectedTab = 'Curated'),
-                    ),
-                  ),
-                  SliverToBoxAdapter(
-                    child: SizedBox(
-                      height: 82,
-                      child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        physics: const BouncingScrollPhysics(),
-                        padding: const EdgeInsets.symmetric(horizontal: 18),
-                        itemCount: mightLikePicks.length,
-                        separatorBuilder: (_, __) => const SizedBox(width: 12),
-                        itemBuilder: (context, index) {
-                          final track = mightLikePicks[index];
-                          final isCurrent = track.id == currentTrackId;
-                          return _MightLikeHorizontalCard(
-                            track: track,
-                            isCurrent: isCurrent,
-                            onTap: () => playerCtrl.playTrack(
-                              track,
-                              newQueue: curatedPool,
+                            const SizedBox(width: 9),
+                            Expanded(
+                              child: Text(
+                                'Search Songs & Channels',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                  color: Colors.white.withValues(alpha: 0.50),
+                                ),
+                              ),
                             ),
-                          );
-                        },
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            // 2. N-Music Solid Pill Filter Row (White Active Pill / Charcoal Inactive Pills)
+            SliverToBoxAdapter(
+              child: SizedBox(
+                height: 36,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  itemCount: _tabs.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 8),
+                  itemBuilder: (context, index) {
+                    final label = _tabs[index];
+                    final selected = _selectedTab == label;
+                    return PressBounce(
+                      onTap: () => setState(() => _selectedTab = label),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 180),
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? Colors.white
+                              : const Color(0xFF141418),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: selected
+                                ? Colors.white
+                                : Colors.white.withValues(alpha: 0.08),
+                          ),
+                        ),
+                        child: Text(
+                          label,
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 12.5,
+                            fontWeight:
+                                selected ? FontWeight.w700 : FontWeight.w600,
+                            color: selected
+                                ? const Color(0xFF08080A)
+                                : const Color(0xFF8A8C98),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+
+            // 3. Pure Cover-Flow Card Stage (clean cards only — no extra controls underneath)
+            if (carouselPool.isNotEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 14, bottom: 22),
+                  child: RepaintBoundary(
+                    child: _StackedCoverFlowCarousel(
+                      tracks: carouselPool,
+                      onPlayTrack: (selected) => playerCtrl.playTrack(
+                        selected,
+                        newQueue:
+                            curatedPool.isNotEmpty ? curatedPool : carouselPool,
                       ),
                     ),
                   ),
-                  const SliverToBoxAdapter(child: SizedBox(height: 26)),
-                ],
+                ),
+              )
+            else if (trendingAsync.isLoading)
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: 42),
+                  child: Center(
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+
+            // 4A. "Recently Played" Square Cover Carousel (N-Music Home)
+            if (_selectedTab == 'All' && favoriteShowcase.isNotEmpty) ...[
+              SliverToBoxAdapter(
+                child: _SectionHeader(
+                  title: 'Recently Played',
+                  actionLabel: 'See all',
+                  onSeeAll: widget.onOpenLikedSongs,
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  height: 172,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    physics: const BouncingScrollPhysics(),
+                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                    itemCount: favoriteShowcase.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 12),
+                    itemBuilder: (context, index) {
+                      final track = favoriteShowcase[index];
+                      final isCurrent = track.id == currentTrackId;
+                      return _FramedSquareSongCard(
+                        track: track,
+                        isCurrent: isCurrent,
+                        onTap: () => playerCtrl.playTrack(
+                          track,
+                          newQueue: favoriteShowcase,
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+              const SliverToBoxAdapter(child: SizedBox(height: 22)),
+            ],
+
+            // 4B. "Made for You" Horizontal Play Cards (N-Music Home)
+            if (_selectedTab == 'All' && mightLikePicks.isNotEmpty) ...[
+              SliverToBoxAdapter(
+                child: _SectionHeader(
+                  title: 'Made for You',
+                  actionLabel: 'See all',
+                  onSeeAll: () => setState(() => _selectedTab = 'Curated'),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  height: 78,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    physics: const BouncingScrollPhysics(),
+                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                    itemCount: mightLikePicks.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 12),
+                    itemBuilder: (context, index) {
+                      final track = mightLikePicks[index];
+                      final isCurrent = track.id == currentTrackId;
+                      return _MightLikeHorizontalCard(
+                        track: track,
+                        isCurrent: isCurrent,
+                        onTap: () => playerCtrl.playTrack(
+                          track,
+                          newQueue: curatedPool,
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+              const SliverToBoxAdapter(child: SizedBox(height: 24)),
+            ],
 
           // 5. Dedicated "Daily Top Music Videos" Widescreen Showcase (Limited & Organized)
           if ((_selectedTab == 'All' || _selectedTab == 'Top Videos') &&
@@ -738,11 +750,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
           ],
 
-                const SliverToBoxAdapter(child: SizedBox(height: 175)),
-              ],
-            ),
-          ),
-        ],
+            const SliverToBoxAdapter(child: SizedBox(height: 175)),
+          ],
+        ),
       ),
     );
   }
@@ -1047,10 +1057,10 @@ class _PickedForYouContainer extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 8, 10, 8),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        color: Colors.white.withValues(alpha: 0.045),
+        borderRadius: BorderRadius.circular(18),
+        color: const Color(0xFF131317),
         border: Border.all(
-          color: Colors.white.withValues(alpha: 0.09),
+          color: Colors.white.withValues(alpha: 0.08),
         ),
       ),
       child: Column(
@@ -1142,7 +1152,7 @@ class _PickedSongTile extends StatelessWidget {
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: 13.5,
                       fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w600,
-                      color: isCurrent ? AppColors.liveCoral : Colors.white,
+                      color: isCurrent ? const Color(0xFFFF2D3B) : Colors.white,
                     ),
                   ),
                   const SizedBox(height: 2),
@@ -1177,8 +1187,8 @@ class _PickedSongTile extends StatelessWidget {
                     : Icons.favorite_border_rounded,
                 size: 18,
                 color: isLiked
-                    ? AppColors.liveCoral
-                    : Colors.white.withValues(alpha: 0.62),
+                    ? const Color(0xFFFF2D3B)
+                    : Colors.white.withValues(alpha: 0.56),
               ),
             ),
             IconButton(
@@ -1212,23 +1222,14 @@ class _PickedSongTile extends StatelessWidget {
   }
 }
 
-/// Reference-2-style 3-Card Pure Square Rounded Cover Stage + External Title/Artist
-/// + Tactile Dark Pill Transport Bar (`⏪   [ ▶ Your rhythm ]   ⏩`).
+/// Pure 3-Card Square Rounded Cover Carousel (zero overlaid or bottom controls).
 class _StackedCoverFlowCarousel extends StatefulWidget {
   final List<MusicTrack> tracks;
-  final String? activeTrackId;
-  final bool isPlayingNow;
   final ValueChanged<MusicTrack> onPlayTrack;
-  final VoidCallback onTogglePause;
-  final ValueChanged<ArtworkPalette>? onPaletteChanged;
 
   const _StackedCoverFlowCarousel({
     required this.tracks,
-    required this.activeTrackId,
-    required this.isPlayingNow,
     required this.onPlayTrack,
-    required this.onTogglePause,
-    this.onPaletteChanged,
   });
 
   @override
@@ -1243,7 +1244,6 @@ class _StackedCoverFlowCarouselState extends State<_StackedCoverFlowCarousel>
   double _virtualPage = 10000.0;
   double _dragStartPage = 10000.0;
   int _lastHapticPage = 10000;
-  int _lastNotifiedIndex = -1;
 
   @override
   void initState() {
@@ -1262,7 +1262,6 @@ class _StackedCoverFlowCarouselState extends State<_StackedCoverFlowCarousel>
           });
         }
       });
-    WidgetsBinding.instance.addPostFrameCallback((_) => _notifyActivePalette());
   }
 
   @override
@@ -1272,20 +1271,6 @@ class _StackedCoverFlowCarouselState extends State<_StackedCoverFlowCarousel>
   }
 
   int _modIndex(int raw, int len) => ((raw % len) + len) % len;
-
-  void _notifyActivePalette() {
-    if (!mounted || widget.tracks.isEmpty || widget.onPaletteChanged == null) {
-      return;
-    }
-    final idx = _modIndex(_virtualPage.round(), widget.tracks.length);
-    if (idx == _lastNotifiedIndex) return;
-    _lastNotifiedIndex = idx;
-    final t = widget.tracks[idx];
-    final palette = ArtworkPaletteExtractor.extractFromSeed(
-      '${t.id}_${t.title}',
-    );
-    widget.onPaletteChanged!(palette);
-  }
 
   void _snapToVirtualPage(int target, {bool withHaptic = true}) {
     if (withHaptic) {
@@ -1303,14 +1288,6 @@ class _StackedCoverFlowCarouselState extends State<_StackedCoverFlowCarousel>
     );
     _lastHapticPage = target;
     _snapController.forward(from: 0.0);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _notifyActivePalette());
-  }
-
-  void _stepCarousel(int deltaSteps) {
-    final nextTarget = _virtualPage.round() + deltaSteps;
-    _snapToVirtualPage(nextTarget);
-    final selected = widget.tracks[_modIndex(nextTarget, widget.tracks.length)];
-    widget.onPlayTrack(selected);
   }
 
   @override
@@ -1324,245 +1301,94 @@ class _StackedCoverFlowCarouselState extends State<_StackedCoverFlowCarousel>
     final activePalette = ArtworkPaletteExtractor.extractFromSeed(
       '${activeTrack.id}_${activeTrack.title}',
     );
-    final isCenteredPlaying =
-        widget.activeTrackId == activeTrack.id && widget.isPlayingNow;
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        // 1. 3-Card Pure Square Rounded Cover Stage
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onHorizontalDragStart: (_) {
-            _snapController.stop();
-            _dragStartPage = _virtualPage;
-            _lastHapticPage = _virtualPage.round();
-          },
-          onHorizontalDragUpdate: (details) {
-            setState(() {
-              _virtualPage -= details.delta.dx / 132.0;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onHorizontalDragStart: (_) {
+        _snapController.stop();
+        _dragStartPage = _virtualPage;
+        _lastHapticPage = _virtualPage.round();
+      },
+      onHorizontalDragUpdate: (details) {
+        setState(() {
+          _virtualPage -= details.delta.dx / 132.0;
+        });
+        final rounded = _virtualPage.round();
+        if (rounded != _lastHapticPage) {
+          _lastHapticPage = rounded;
+          HapticFeedback.selectionClick();
+        }
+      },
+      onHorizontalDragEnd: (details) {
+        var target = _virtualPage.round();
+        final velocity = details.primaryVelocity ?? 0.0;
+        if (velocity < -240) {
+          final flickSteps =
+              ((-velocity) / 900.0).ceil().clamp(1, count >= 5 ? 2 : 1);
+          target = math.max(target, _dragStartPage.floor() + flickSteps);
+        } else if (velocity > 240) {
+          final flickSteps =
+              (velocity / 900.0).ceil().clamp(1, count >= 5 ? 2 : 1);
+          target = math.min(target, _dragStartPage.ceil() - flickSteps);
+        }
+        final didChangeTrack = target != _dragStartPage.round();
+        _snapToVirtualPage(target, withHaptic: didChangeTrack);
+      },
+      child: SizedBox(
+        height: 224,
+        width: double.infinity,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final width = constraints.maxWidth;
+            const cardSize = 206.0;
+            final centerX = (width - cardSize) / 2;
+
+            final slots = <int>[];
+            final centerInt = _virtualPage.round();
+            final maxSide = count >= 3 ? 1 : 0;
+            for (int v = centerInt - maxSide; v <= centerInt + maxSide; v++) {
+              slots.add(v);
+            }
+            slots.sort((a, b) {
+              final dA = (a - _virtualPage).abs();
+              final dB = (b - _virtualPage).abs();
+              return dB.compareTo(dA);
             });
-            final rounded = _virtualPage.round();
-            if (rounded != _lastHapticPage) {
-              _lastHapticPage = rounded;
-              HapticFeedback.selectionClick();
-              WidgetsBinding.instance
-                  .addPostFrameCallback((_) => _notifyActivePalette());
-            }
-          },
-          onHorizontalDragEnd: (details) {
-            var target = _virtualPage.round();
-            final velocity = details.primaryVelocity ?? 0.0;
-            if (velocity < -240) {
-              final flickSteps =
-                  ((-velocity) / 900.0).ceil().clamp(1, count >= 5 ? 2 : 1);
-              target = math.max(target, _dragStartPage.floor() + flickSteps);
-            } else if (velocity > 240) {
-              final flickSteps =
-                  (velocity / 900.0).ceil().clamp(1, count >= 5 ? 2 : 1);
-              target = math.min(target, _dragStartPage.ceil() - flickSteps);
-            }
-            final didChangeTrack = target != _dragStartPage.round();
-            _snapToVirtualPage(target, withHaptic: didChangeTrack);
-          },
-          child: SizedBox(
-            height: 224,
-            width: double.infinity,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final width = constraints.maxWidth;
-                const cardSize = 206.0;
-                final centerX = (width - cardSize) / 2;
 
-                final slots = <int>[];
-                final centerInt = _virtualPage.round();
-                final maxSide = count >= 3 ? 1 : 0;
-                for (int v = centerInt - maxSide;
-                    v <= centerInt + maxSide;
-                    v++) {
-                  slots.add(v);
-                }
-                slots.sort((a, b) {
-                  final dA = (a - _virtualPage).abs();
-                  final dB = (b - _virtualPage).abs();
-                  return dB.compareTo(dA);
-                });
-
-                return Stack(
-                  alignment: Alignment.center,
-                  clipBehavior: Clip.none,
-                  children: [
-                    // Soft warm glow halo behind the square cover
-                    Positioned(
-                      width: 230,
-                      height: 200,
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 420),
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: activePalette.ambientTopColor
-                                  .withValues(alpha: 0.34),
-                              blurRadius: 76,
-                              spreadRadius: 12,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    for (final vIdx in slots)
-                      _buildPerspectiveCard(
-                        virtualIndex: vIdx,
-                        track: widget.tracks[_modIndex(vIdx, count)],
-                        centerX: centerX,
-                        cardSize: cardSize,
-                      ),
-                  ],
-                );
-              },
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-
-        // 2. Centered Track Title & Artist directly underneath the square cover
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 28),
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 200),
-            child: Column(
-              key: ValueKey<String>(activeTrack.id),
+            return Stack(
+              alignment: Alignment.center,
+              clipBehavior: Clip.none,
               children: [
-                Text(
-                  activeTrack.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 17.5,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.3,
-                    color: Colors.white,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  activeTrack.channelName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                    color: const Color(0xFF7D7F8E),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 16),
-
-        // 3. Signature Dark Circle + "Your rhythm" Pill Row (Reference 2)
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              PressBounce(
-                onTap: () => _stepCarousel(-1),
-                child: Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: const Color(0xFF191921),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.08),
-                    ),
-                  ),
-                  child: const Icon(
-                    Icons.fast_rewind_rounded,
-                    size: 19,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Flexible(
-                child: PressBounce(
-                  onTap: () {
-                    if (widget.activeTrackId == activeTrack.id) {
-                      widget.onTogglePause();
-                    } else {
-                      widget.onPlayTrack(activeTrack);
-                    }
-                  },
-                  child: Container(
-                    height: 44,
-                    constraints: const BoxConstraints(maxWidth: 196),
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                Positioned(
+                  width: 230,
+                  height: 200,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 420),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF191921),
-                      borderRadius: BorderRadius.circular(22),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.09),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          isCenteredPlaying
-                              ? Icons.pause_rounded
-                              : Icons.play_arrow_rounded,
-                          size: 20,
-                          color: Colors.white,
-                        ),
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: Text(
-                            isCenteredPlaying ? 'Playing now' : 'Your rhythm',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
-                            ),
-                          ),
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: activePalette.ambientTopColor
+                              .withValues(alpha: 0.34),
+                          blurRadius: 76,
+                          spreadRadius: 12,
                         ),
                       ],
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              PressBounce(
-                onTap: () => _stepCarousel(1),
-                child: Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: const Color(0xFF191921),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.08),
-                    ),
+                for (final vIdx in slots)
+                  _buildPerspectiveCard(
+                    virtualIndex: vIdx,
+                    track: widget.tracks[_modIndex(vIdx, count)],
+                    centerX: centerX,
+                    cardSize: cardSize,
                   ),
-                  child: const Icon(
-                    Icons.fast_forward_rounded,
-                    size: 19,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-            ],
-          ),
+              ],
+            );
+          },
         ),
-      ],
+      ),
     );
   }
 

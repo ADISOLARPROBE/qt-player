@@ -155,105 +155,160 @@ class _UnifiedSearchScreenState extends ConsumerState<UnifiedSearchScreen> {
     final visibleTracks = ytPool;
 
     return Scaffold(
-      backgroundColor: Colors.transparent,
+      backgroundColor: const Color(0xFF08080A),
       body: SafeArea(
         bottom: false,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Search Input Pill
+            // N-Music Explore Header
             Padding(
-              padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 10),
               child: Row(
                 children: [
                   if (Navigator.of(context).canPop()) ...[
                     PressBounce(
                       onTap: () => Navigator.of(context).maybePop(),
                       child: Container(
-                        width: 38,
-                        height: 38,
-                        decoration: const BoxDecoration(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: Color(0xFF17171F),
+                          color: const Color(0xFF141418),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.08),
+                          ),
                         ),
                         child: const Icon(
                           Icons.arrow_back_rounded,
-                          size: 19,
+                          size: 18,
                           color: Colors.white,
                         ),
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 12),
                   ],
-                  Expanded(
-                    child: Container(
-                      height: 44,
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF16161D),
-                        borderRadius: BorderRadius.circular(22),
-                        border: Border.all(
-                          color: Colors.white.withOpacity(0.08),
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.search_rounded,
-                            size: 18,
-                            color: Color(0xFF8A8A96),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: TextField(
-                              controller: _searchController,
-                              focusNode: _focusNode,
-                              onChanged: _onQueryChanged,
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 14,
-                                color: Colors.white,
-                              ),
-                              cursorColor: Colors.white,
-                              decoration: InputDecoration(
-                                hintText: 'Search Songs & Channels',
-                                hintStyle: GoogleFonts.plusJakartaSans(
-                                  fontSize: 14,
-                                  color: const Color(0xFF7D7D89),
-                                ),
-                                border: InputBorder.none,
-                                isDense: true,
-                                contentPadding: EdgeInsets.zero,
-                              ),
-                            ),
-                          ),
-                          if (_isSearchingRemote)
-                            const SizedBox(
-                              width: 15,
-                              height: 15,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
-                          else if (query.isNotEmpty)
-                            GestureDetector(
-                              onTap: () {
-                                _searchController.clear();
-                                _onQueryChanged('');
-                              },
-                              child: const Icon(
-                                Icons.close_rounded,
-                                size: 18,
-                                color: Color(0xFF8A8A96),
-                              ),
-                            ),
-                        ],
-                      ),
+                  Text(
+                    'Explore',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 26,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.6,
+                      color: Colors.white,
+                    ),
+                  ),
+                  Text(
+                    '.',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 26,
+                      fontWeight: FontWeight.w800,
+                      color: const Color(0xFFFF2D3B),
                     ),
                   ),
                 ],
               ),
             ),
+
+            // Search Input Pill
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+              child: Container(
+                height: 44,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF141418),
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.08),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.search_rounded,
+                      size: 18,
+                      color: Color(0xFF8A8A96),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: _searchController,
+                        focusNode: _focusNode,
+                        onChanged: _onQueryChanged,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 14,
+                          color: Colors.white,
+                        ),
+                        cursorColor: Colors.white,
+                        decoration: InputDecoration(
+                          hintText: 'Search Songs & Channels',
+                          hintStyle: GoogleFonts.plusJakartaSans(
+                            fontSize: 14,
+                            color: const Color(0xFF7D7D89),
+                          ),
+                          border: InputBorder.none,
+                          isDense: true,
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+                    ),
+                    if (_isSearchingRemote)
+                      const SizedBox(
+                        width: 15,
+                        height: 15,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    else if (query.isNotEmpty)
+                      GestureDetector(
+                        onTap: () {
+                          _searchController.clear();
+                          _onQueryChanged('');
+                        },
+                        child: const Icon(
+                          Icons.close_rounded,
+                          size: 18,
+                          color: Color(0xFF8A8A96),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+
+            // N-Music Circular Mood Chips (Trending / Romantic / Workout / Chill)
+            if (query.isEmpty) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 2, 18, 14),
+                child: Row(
+                  children: [
+                    _ExploreMoodCircle(
+                      label: 'Trending',
+                      icon: Icons.local_fire_department_rounded,
+                      highlightRed: true,
+                      onTap: () => _applySuggestion('Trending Indian Songs'),
+                    ),
+                    _ExploreMoodCircle(
+                      label: 'Romantic',
+                      icon: Icons.favorite_border_rounded,
+                      onTap: () => _applySuggestion('Romantic Hindi Songs'),
+                    ),
+                    _ExploreMoodCircle(
+                      label: 'Workout',
+                      icon: Icons.fitness_center_rounded,
+                      onTap: () => _applySuggestion('Workout Music'),
+                    ),
+                    _ExploreMoodCircle(
+                      label: 'Chill',
+                      icon: Icons.headphones_rounded,
+                      onTap: () => _applySuggestion('Lo-fi Chill Mix'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
 
             // Persistent Recent Search History (shown when search bar is empty)
             if (query.isEmpty && libState.searchHistory.isNotEmpty) ...[
@@ -372,9 +427,9 @@ class _UnifiedSearchScreenState extends ConsumerState<UnifiedSearchScreen> {
               const SizedBox(height: 12),
             ],
 
-            // Kronos Filter Tabs
+            // N-Music Filter Pills
             SizedBox(
-              height: 34,
+              height: 35,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 18),
@@ -387,22 +442,27 @@ class _UnifiedSearchScreenState extends ConsumerState<UnifiedSearchScreen> {
                     onTap: () => setState(() => _selectedTab = label),
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 180),
-                      padding: const EdgeInsets.symmetric(horizontal: 15),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color:
-                            selected ? Colors.white : const Color(0xFF17171E),
-                        borderRadius: BorderRadius.circular(10),
+                            selected ? Colors.white : const Color(0xFF141418),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: selected
+                              ? Colors.white
+                              : Colors.white.withValues(alpha: 0.08),
+                        ),
                       ),
                       child: Text(
                         label,
                         style: GoogleFonts.plusJakartaSans(
                           fontSize: 12.5,
                           fontWeight:
-                              selected ? FontWeight.w700 : FontWeight.w500,
+                              selected ? FontWeight.w700 : FontWeight.w600,
                           color: selected
-                              ? const Color(0xFF09090C)
-                              : const Color(0xFF8E8E99),
+                              ? const Color(0xFF08080A)
+                              : const Color(0xFF8A8C98),
                         ),
                       ),
                     ),
@@ -411,7 +471,21 @@ class _UnifiedSearchScreenState extends ConsumerState<UnifiedSearchScreen> {
               ),
             ),
 
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
+
+            if (query.isEmpty && _selectedTab != 'Channels')
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 6),
+                child: Text(
+                  'Top Charts',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 16.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.3,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
 
             // Results
             Expanded(
@@ -518,6 +592,20 @@ class _UnifiedSearchScreenState extends ConsumerState<UnifiedSearchScreen> {
                             ),
                             child: Row(
                               children: [
+                                if (query.isEmpty)
+                                  SizedBox(
+                                    width: 24,
+                                    child: Text(
+                                      '${index + 1}',
+                                      style: GoogleFonts.jetBrainsMono(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: isCurrent
+                                            ? const Color(0xFFFF2D3B)
+                                            : const Color(0xFF7B7E8E),
+                                      ),
+                                    ),
+                                  ),
                                 ClipRRect(
                                   borderRadius: BorderRadius.circular(8),
                                   child: track.coverUrl.isNotEmpty
@@ -552,7 +640,9 @@ class _UnifiedSearchScreenState extends ConsumerState<UnifiedSearchScreen> {
                                           fontWeight: isCurrent
                                               ? FontWeight.w700
                                               : FontWeight.w600,
-                                          color: Colors.white,
+                                          color: isCurrent
+                                              ? const Color(0xFFFF2D3B)
+                                              : Colors.white,
                                         ),
                                       ),
                                       const SizedBox(height: 2),
@@ -579,7 +669,7 @@ class _UnifiedSearchScreenState extends ConsumerState<UnifiedSearchScreen> {
                                         : Icons.favorite_border_rounded,
                                     size: 18,
                                     color: isLiked
-                                        ? Colors.white
+                                        ? const Color(0xFFFF2D3B)
                                         : const Color(0xFF6E6E7A),
                                   ),
                                 ),
@@ -606,6 +696,65 @@ class _UnifiedSearchScreenState extends ConsumerState<UnifiedSearchScreen> {
                         );
                       },
                     ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ExploreMoodCircle extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final bool highlightRed;
+  final VoidCallback onTap;
+
+  const _ExploreMoodCircle({
+    required this.label,
+    required this.icon,
+    required this.onTap,
+    this.highlightRed = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: PressBounce(
+        onTap: onTap,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 54,
+              height: 54,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: highlightRed
+                    ? const Color(0xFF211114)
+                    : const Color(0xFF141418),
+                border: Border.all(
+                  color: highlightRed
+                      ? const Color(0xFFFF2D3B).withValues(alpha: 0.35)
+                      : Colors.white.withValues(alpha: 0.08),
+                ),
+              ),
+              child: Icon(
+                icon,
+                size: 22,
+                color: highlightRed ? const Color(0xFFFF2D3B) : Colors.white70,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: highlightRed ? Colors.white : const Color(0xFF8C8E9B),
+              ),
             ),
           ],
         ),

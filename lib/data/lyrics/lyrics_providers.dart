@@ -155,9 +155,65 @@ class LyricsRepository {
     return builtIn;
   }
 
-  /// Fetches synced lyrics for [track] across all 6 providers in priority order,
-  /// returning word-timed TTML/LRC when available and falling back to built-in
-  /// word-by-word timed lyrics so offline/online playback always has rich karaoke sync.
+  static const Set<String> _channelNoiseLabels = <String>{
+    't-series',
+    't series',
+    'sony music india',
+    'sony music',
+    'zee music company',
+    'yrf',
+    'yrf music',
+    'speed records',
+    'tips official',
+    'saregama music',
+    'tseries',
+    'vevo',
+    'youtube',
+    'various artists',
+  };
+
+  static LyricsQuery _cleanQueryForTrack(MusicTrack track) {
+    var title = track.title.trim();
+    var artist = track.artist.trim();
+
+    // Strip common YouTube video noise like "(Official Video)", "[4K]", "(Lyrical)", etc.
+    title = title
+        .replaceAll(RegExp(r'\([^)]*(?:official|video|audio|lyric|lyrics|lyrical|4k|hd|full|song|teaser|trailer|status|reverb|slowed)[^)]*\)', caseSensitive: false), ' ')
+        .replaceAll(RegExp(r'\[[^\]]*(?:official|video|audio|lyric|lyrics|4k|hd|full|song)[^\]]*\]', caseSensitive: false), ' ')
+        .replaceAll(RegExp(r'\s*\|\s*.*$'), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+
+    // Handle YouTube titles formatted as "Artist - Song" or "Song - Movie"
+    if (title.contains(' - ')) {
+      final parts = title.split(' - ').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
+      if (parts.isNotEmpty) {
+        title = parts.first;
+      }
+    }
+
+    // Clean artist / channel name
+    artist = artist
+        .replaceAll(RegExp(r'\s*-\s*Topic$', caseSensitive: false), '')
+        .replaceAll(RegExp(r'VEVO$', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\s*\([^)]*\)'), '')
+        .trim();
+
+    final lowerArtist = artist.toLowerCase();
+    if (_channelNoiseLabels.any((label) => lowerArtist == label || lowerArtist.contains(label))) {
+      artist = '';
+    }
+
+    return LyricsQuery(
+      title: title.isEmpty ? track.title : title,
+      artist: artist,
+      album: track.album == 'Single' ? '' : track.album,
+      seconds: track.duration.inSeconds,
+    );
+  }
+
+  /// Fetches synced lyrics for [track] across all 6 providers,
+  /// cleaning YouTube video titles/channel names and prioritizing time-synced LRC/TTML.
   Future<SyncedLyrics> getLyrics(
     MusicTrack track, {
     List<LyricsProviderType> enabledProviders = LyricsProviderType.values,
@@ -170,25 +226,73 @@ class LyricsRepository {
       }
     }
 
-    // Check if this is one of the default demo tracks with curated word-by-word lyrics
+    // Only built-in demo tracks use offline sample lyrics
     final builtIn = _tryMatchCuratedBuiltInTrack(track);
     if (builtIn != null && !forceRefresh) {
       _cache[track.id] = builtIn;
       return builtIn;
     }
 
-    final query = LyricsQuery(
-      title: track.title,
-      artist: track.artist,
-      album: track.album,
-      seconds: track.duration.inSeconds,
-    );
+    final query = _cleanQueryForTrack(track);
+
+    // Prioritize LRCLIB + LyricsPlus + BetterLyrics concurrently for sub-second matches
+    final ordered = <LyricsProviderType>[
+      if (enabledProviders.contains(LyricsProviderType.lrclib))
+        LyricsProviderType.lrclib,
+      if (enabledProviders.contains(LyricsProviderType.lyricsPlus))
+        LyricsProviderType.lyricsPlus,
+      if (enabledProviders.contains(LyricsProviderType.betterLyrics))
+        LyricsProviderType.betterLyrics,
+      if (enabledProviders.contains(LyricsProviderType.lrcRed))
+        LyricsProviderType.lrcRed,
+      if (enabledProviders.contains(LyricsProviderType.unison))
+        LyricsProviderType.unison,
+      if (enabledProviders.contains(LyricsProviderType.kuGou))
+        LyricsProviderType.kuGou,
+    ];
 
     SyncedLyrics? lineTimedFallback;
 
-    for (final provider in enabledProviders) {
+    // Stage 1: Fast parallel lookup across LRCLIB, LyricsPlus, BetterLyrics
+    final fastBatch = ordered.take(3).toList();
+    if (fastBatch.isNotEmpty) {
+      final results = await Future.wait(
+        fastBatch.map((p) async {
+          try {
+            final raw = await fetchFromProvider(p, query)
+                .timeout(const Duration(seconds: 7), onTimeout: () => null);
+            if (raw == null || raw.trim().isEmpty) return null;
+            final parsed = TtmlLrcParser.parse(
+              trackId: track.id,
+              rawDocument: raw,
+              providerName: p.label,
+            );
+            return parsed.lines.isNotEmpty ? parsed : null;
+          } catch (_) {
+            return null;
+          }
+        }),
+      );
+
+      for (final parsed in results) {
+        if (parsed == null) continue;
+        if (parsed.isWordTimed) {
+          _cache[track.id] = parsed;
+          return parsed;
+        }
+        lineTimedFallback ??= parsed;
+      }
+      if (lineTimedFallback != null) {
+        _cache[track.id] = lineTimedFallback;
+        return lineTimedFallback;
+      }
+    }
+
+    // Stage 2: Remaining providers sequentially
+    for (final provider in ordered.skip(3)) {
       try {
-        final rawDoc = await fetchFromProvider(provider, query);
+        final rawDoc = await fetchFromProvider(provider, query)
+            .timeout(const Duration(seconds: 6), onTimeout: () => null);
         if (rawDoc == null || rawDoc.trim().isEmpty) continue;
 
         final parsed = TtmlLrcParser.parse(
@@ -213,9 +317,13 @@ class LyricsRepository {
       return lineTimedFallback;
     }
 
-    final fallback = _builtInLyricsForTrack(track);
-    _cache[track.id] = fallback;
-    return fallback;
+    // Do NOT show fake placeholder lyrics for real songs — return honest empty result
+    return SyncedLyrics(
+      trackId: track.id,
+      providerName: '',
+      isWordTimed: false,
+      lines: const <LyricLine>[],
+    );
   }
 
   /// Alias for `getLyrics(track)` for callers using `fetchLyrics` or `find`.
@@ -383,61 +491,89 @@ class LyricsRepository {
     return null;
   }
 
-  /// 5. `LRCLIB`: Exact lookup (`https://lrclib.net/api/get`), then fallback `/api/search`.
+  /// 5. `LRCLIB`: Exact lookup (`https://lrclib.net/api/get`), then flexible `/api/search`.
   Future<String?> lrclib(LyricsQuery query) async {
-    final exactRaw = await _getString(
-      'https://lrclib.net/api/get',
-      queryParameters: <String, dynamic>{
-        'track_name': query.title,
-        'artist_name': query.artist,
-        'album_name': query.album,
-        if (query.seconds > 0) 'duration': query.seconds.toString(),
-      },
-    );
-    if (exactRaw != null) {
-      final map = _tryDecodeMap(exactRaw);
-      final synced = map?['syncedLyrics']?.toString();
-      if (synced != null && synced.trim().isNotEmpty && synced != 'null') {
-        return synced;
-      }
-      final plain = map?['plainLyrics']?.toString();
-      if (plain != null && plain.trim().isNotEmpty && plain != 'null') {
-        return plain;
+    String? plainFallback;
+
+    if (query.artist.isNotEmpty) {
+      final exactRaw = await _getString(
+        'https://lrclib.net/api/get',
+        queryParameters: <String, dynamic>{
+          'track_name': query.title,
+          'artist_name': query.artist,
+          if (query.album.isNotEmpty) 'album_name': query.album,
+          if (query.seconds > 0) 'duration': query.seconds.toString(),
+        },
+      );
+      if (exactRaw != null) {
+        final map = _tryDecodeMap(exactRaw);
+        final synced = map?['syncedLyrics']?.toString();
+        if (synced != null && synced.trim().isNotEmpty && synced != 'null') {
+          return synced;
+        }
+        final plain = map?['plainLyrics']?.toString();
+        if (plain != null && plain.trim().isNotEmpty && plain != 'null') {
+          plainFallback = plain;
+        }
       }
     }
 
-    final searchRaw = await _getString(
-      'https://lrclib.net/api/search',
-      queryParameters: <String, dynamic>{
-        'track_name': query.title,
-        'artist_name': query.artist,
+    // Try track_name + artist_name first, then broad q= search if channel/artist differed
+    final queries = <Map<String, dynamic>>[
+      if (query.artist.isNotEmpty)
+        <String, dynamic>{
+          'track_name': query.title,
+          'artist_name': query.artist,
+        },
+      <String, dynamic>{
+        'q': '${query.title} ${query.artist}'.trim(),
       },
-    );
-    if (searchRaw != null) {
+      if (query.artist.isNotEmpty)
+        <String, dynamic>{'q': query.title},
+    ];
+
+    for (final qp in queries) {
+      final searchRaw = await _getString(
+        'https://lrclib.net/api/search',
+        queryParameters: qp,
+      );
+      if (searchRaw == null) continue;
       try {
         final list = jsonDecode(searchRaw);
-        if (list is List) {
-          for (final item in list) {
-            if (item is! Map<String, dynamic>) continue;
+        if (list is! List || list.isEmpty) continue;
+
+        final syncedMatches = <Map<String, dynamic>>[];
+        for (final item in list) {
+          if (item is! Map<String, dynamic>) continue;
+          final synced = item['syncedLyrics']?.toString();
+          if (synced != null && synced.trim().isNotEmpty && synced != 'null') {
             final dur = (item['duration'] is num)
                 ? (item['duration'] as num).toDouble()
                 : 0.0;
-            if (query.seconds > 0 &&
-                dur > 0 &&
-                (dur - query.seconds).abs() > 6) {
-              continue;
+            // Allow +-25s difference because YouTube videos often have intros/outros
+            if (query.seconds <= 0 || dur <= 0 || (dur - query.seconds).abs() <= 25) {
+              syncedMatches.add(item);
             }
-            final synced = item['syncedLyrics']?.toString();
-            if (synced != null &&
-                synced.trim().isNotEmpty &&
-                synced != 'null') {
-              return synced;
+          } else if (plainFallback == null) {
+            final plain = item['plainLyrics']?.toString();
+            if (plain != null && plain.trim().isNotEmpty && plain != 'null') {
+              plainFallback = plain;
             }
           }
         }
+
+        if (syncedMatches.isNotEmpty) {
+          syncedMatches.sort((a, b) {
+            final da = ((a['duration'] as num?)?.toDouble() ?? 0) - query.seconds;
+            final db = ((b['duration'] as num?)?.toDouble() ?? 0) - query.seconds;
+            return da.abs().compareTo(db.abs());
+          });
+          return syncedMatches.first['syncedLyrics']?.toString();
+        }
       } catch (_) {}
     }
-    return null;
+
+    return plainFallback;
   }
 
   /// 6. `KuGou`: Search near track duration, then decode Base64 LRC (`https://lyrics.kugou.com/search` -> `/download`).

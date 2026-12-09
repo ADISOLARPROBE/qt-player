@@ -1,13 +1,10 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-import '../theme/app_colors.dart';
 import 'press_bounce.dart';
 
-/// Responsive 5-item Music OS bottom dock (`Home`, `Library`, glowing center `Jam` orb, `Search`, `Profile`)
-/// engineered with `Expanded` items so it never overflows on narrow or compact phone viewports.
+/// Clean, consistent matte-black bottom navigation bar inspired by the N-Music / monochrome
+/// streaming design system (`Home`, `Library`, `Party`, `Search`, `Profile`).
 class FloatingGlassDock extends StatelessWidget {
   final int currentIndex;
   final ValueChanged<int> onTabSelected;
@@ -24,137 +21,75 @@ class FloatingGlassDock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final orbAccent = glowColor ?? const Color(0xFFD9468F);
+    final bottomInset = MediaQuery.of(context).padding.bottom;
 
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(34),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-            child: Container(
-              height: 66,
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              decoration: BoxDecoration(
-                color: const Color(0xFF101016).withOpacity(0.92),
-                borderRadius: BorderRadius.circular(34),
-                border: Border.all(
-                  color: Colors.white.withOpacity(0.09),
-                  width: 1,
-                ),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _NavItem(
-                      label: 'Home',
-                      icon: Icons.home_outlined,
-                      activeIcon: Icons.home_rounded,
-                      isSelected: currentIndex == 0,
-                      onTap: () => onTabSelected(0),
-                    ),
-                  ),
-                  Expanded(
-                    child: _NavItem(
-                      label: 'Library',
-                      icon: Icons.library_music_outlined,
-                      activeIcon: Icons.library_music_rounded,
-                      isSelected: currentIndex == 1,
-                      onTap: () => onTabSelected(1),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: PressBounce(
-                      onTap: () => onTabSelected(2),
-                      child: Semantics(
-                        label: 'Jam',
-                        selected: currentIndex == 2,
-                        button: true,
-                        child: Container(
-                          width: 46,
-                          height: 46,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [
-                                orbAccent,
-                                Color.lerp(
-                                  orbAccent,
-                                  const Color(0xFF6342E8),
-                                  0.55,
-                                )!,
-                              ],
-                            ),
-                            border: Border.all(
-                              color: Colors.white.withOpacity(
-                                currentIndex == 2 ? 0.55 : 0.22,
-                              ),
-                              width: currentIndex == 2 ? 1.5 : 1.0,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: orbAccent.withOpacity(
-                                  currentIndex == 2 ? 0.48 : 0.28,
-                                ),
-                                blurRadius: currentIndex == 2 ? 16 : 10,
-                                spreadRadius: 1,
-                              ),
-                            ],
-                          ),
-                          child: Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              const Icon(
-                                Icons.podcasts_rounded,
-                                size: 21,
-                                color: Colors.white,
-                              ),
-                              if (hasActiveJam)
-                                Positioned(
-                                  top: 8,
-                                  right: 8,
-                                  child: Container(
-                                    width: 7,
-                                    height: 7,
-                                    decoration: const BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      color: Color(0xFF8FE3BC),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: _NavItem(
-                      label: 'Search',
-                      icon: Icons.search_rounded,
-                      activeIcon: Icons.search_rounded,
-                      isSelected: currentIndex == 3,
-                      onTap: () => onTabSelected(3),
-                    ),
-                  ),
-                  Expanded(
-                    child: _NavItem(
-                      label: 'Profile',
-                      icon: Icons.person_outline_rounded,
-                      activeIcon: Icons.person_rounded,
-                      isSelected: currentIndex == 4,
-                      onTap: () => onTabSelected(4),
-                    ),
-                  ),
-                ],
+    return Container(
+      padding: EdgeInsets.only(
+        left: 6,
+        right: 6,
+        top: 6,
+        bottom: bottomInset > 0 ? bottomInset : 10,
+      ),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0B0B0E),
+        border: Border(
+          top: BorderSide(
+            color: Colors.white.withValues(alpha: 0.08),
+            width: 0.8,
+          ),
+        ),
+      ),
+      child: SizedBox(
+        height: 54,
+        child: Row(
+          children: [
+            Expanded(
+              child: _NavItem(
+                label: 'Home',
+                icon: Icons.home_outlined,
+                activeIcon: Icons.home_rounded,
+                isSelected: currentIndex == 0,
+                onTap: () => onTabSelected(0),
               ),
             ),
-          ),
+            Expanded(
+              child: _NavItem(
+                label: 'Library',
+                icon: Icons.equalizer_rounded,
+                activeIcon: Icons.equalizer_rounded,
+                isSelected: currentIndex == 1,
+                onTap: () => onTabSelected(1),
+              ),
+            ),
+            Expanded(
+              child: _NavItem(
+                label: 'Party',
+                icon: Icons.podcasts_rounded,
+                activeIcon: Icons.podcasts_rounded,
+                isSelected: currentIndex == 2,
+                showRedDot: hasActiveJam,
+                onTap: () => onTabSelected(2),
+              ),
+            ),
+            Expanded(
+              child: _NavItem(
+                label: 'Search',
+                icon: Icons.explore_outlined,
+                activeIcon: Icons.explore_rounded,
+                isSelected: currentIndex == 3,
+                onTap: () => onTabSelected(3),
+              ),
+            ),
+            Expanded(
+              child: _NavItem(
+                label: 'Profile',
+                icon: Icons.person_outline_rounded,
+                activeIcon: Icons.person_rounded,
+                isSelected: currentIndex == 4,
+                onTap: () => onTabSelected(4),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -166,6 +101,7 @@ class _NavItem extends StatelessWidget {
   final IconData icon;
   final IconData activeIcon;
   final bool isSelected;
+  final bool showRedDot;
   final VoidCallback onTap;
 
   const _NavItem({
@@ -173,45 +109,60 @@ class _NavItem extends StatelessWidget {
     required this.icon,
     required this.activeIcon,
     required this.isSelected,
+    this.showRedDot = false,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
+    const activeColor = Colors.white;
+    const inactiveColor = Color(0xFF6B6D78);
+
     return PressBounce(
       onTap: onTap,
       child: Semantics(
         label: label,
         selected: isSelected,
         button: true,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          margin: const EdgeInsets.symmetric(horizontal: 2),
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-          decoration: BoxDecoration(
-            color: isSelected
-                ? Colors.white.withOpacity(0.09)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(18),
-          ),
+        child: ColoredBox(
+          color: Colors.transparent,
           child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                isSelected ? activeIcon : icon,
-                size: 20,
-                color: isSelected ? Colors.white : AppColors.textSecondary,
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Icon(
+                    isSelected ? activeIcon : icon,
+                    size: 22,
+                    color: isSelected ? activeColor : inactiveColor,
+                  ),
+                  if (showRedDot)
+                    Positioned(
+                      top: -1,
+                      right: -3,
+                      child: Container(
+                        width: 7,
+                        height: 7,
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Color(0xFFFF2D3B),
+                        ),
+                      ),
+                    ),
+                ],
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: 4),
               Text(
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: GoogleFonts.plusJakartaSans(
-                  fontSize: 10.2,
+                  fontSize: 10.5,
                   height: 1.1,
-                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                  color: isSelected ? Colors.white : AppColors.textSecondary,
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                  color: isSelected ? activeColor : inactiveColor,
                 ),
               ),
             ],
