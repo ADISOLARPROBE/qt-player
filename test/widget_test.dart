@@ -647,7 +647,7 @@ void main() {
       const activeTrack = MusicTrack(
         id: 'ytm:track:jamSong',
         title: 'Synchronized Beat',
-        artist: 'Melo Radio',
+        artist: 'QT Radio',
         duration: Duration(minutes: 4, seconds: 0),
         coverUrl: '',
         streamUrl: 'ytm:track:jamSong',

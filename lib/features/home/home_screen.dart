@@ -182,61 +182,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             parent: AlwaysScrollableScrollPhysics(),
           ),
           slivers: [
-            // 1. N-Music Top Brand Bar: Dot-Matrix Wordmark + Equalizer + Profile Avatar
+            // 1. Clean Top Header Row: Avatar + Search Bar + Equalizer (no brand or greeting text)
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
+                padding: const EdgeInsets.fromLTRB(18, 10, 18, 12),
                 child: Row(
                   children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          'M E L O',
-                          style: GoogleFonts.jetBrainsMono(
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 1.8,
-                            color: Colors.white,
-                          ),
-                        ),
-                        const SizedBox(width: 5),
-                        Container(
-                          width: 6,
-                          height: 6,
-                          decoration: const BoxDecoration(
-                            color: Color(0xFFFF2D3B),
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const Spacer(),
-                    PressBounce(
-                      onTap: () => AudioLabEqSheet.show(context),
-                      child: Container(
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: const Color(0xFF141418),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.09),
-                          ),
-                        ),
-                        child: const Icon(
-                          Icons.tune_rounded,
-                          size: 17,
-                          color: Colors.white70,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
                     PressBounce(
                       onTap: () => widget.onOpenProfile?.call(),
                       child: Container(
-                        width: 36,
-                        height: 36,
+                        width: 38,
+                        height: 38,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           color: const Color(0xFF141418),
@@ -247,76 +203,68 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         child: ClipOval(
                           child: AvatarImage(
                             pathOrUrl: userAvatarUrl,
-                            size: 36,
-                            iconSize: 17,
+                            size: 38,
+                            iconSize: 18,
                           ),
                         ),
                       ),
                     ),
-                  ],
-                ),
-              ),
-            ),
-
-            // 1B. Editorial Display Title ("Good Music Today.") + Search Pill
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 2, 20, 14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    RichText(
-                      text: TextSpan(
-                        text: 'Good\nMusic Today',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 28,
-                          fontWeight: FontWeight.w800,
-                          height: 1.14,
-                          letterSpacing: -0.7,
-                          color: Colors.white,
-                        ),
-                        children: const [
-                          TextSpan(
-                            text: '.',
-                            style: TextStyle(color: Color(0xFFFF2D3B)),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    PressBounce(
-                      onTap: () => _openSearch(context),
-                      child: Container(
-                        height: 42,
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF141418),
-                          borderRadius: BorderRadius.circular(21),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.08),
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.search_rounded,
-                              size: 18,
-                              color: Colors.white.withValues(alpha: 0.52),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: PressBounce(
+                        onTap: () => _openSearch(context),
+                        child: Container(
+                          height: 40,
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF141418),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.08),
                             ),
-                            const SizedBox(width: 9),
-                            Expanded(
-                              child: Text(
-                                'Search Songs & Channels',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w500,
-                                  color: Colors.white.withValues(alpha: 0.50),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.search_rounded,
+                                size: 17,
+                                color: Colors.white.withValues(alpha: 0.52),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Search Songs & Channels',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: Colors.white.withValues(alpha: 0.50),
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    PressBounce(
+                      onTap: () => AudioLabEqSheet.show(context),
+                      child: Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: const Color(0xFF141418),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.09),
+                          ),
+                        ),
+                        child: const Icon(
+                          Icons.tune_rounded,
+                          size: 18,
+                          color: Colors.white70,
                         ),
                       ),
                     ),

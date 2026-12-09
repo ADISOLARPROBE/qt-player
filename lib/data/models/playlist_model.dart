@@ -107,7 +107,7 @@ class PlaylistModel {
         PlaylistModel(
           id: 'curated_discover_weekly',
           title: 'Discover weekly',
-          author: 'Melo Editorial',
+          author: 'QT Editorial',
           description: 'The original slow instrumental best playlists.',
           coverUrl:
               'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=900&q=85',
@@ -120,7 +120,7 @@ class PlaylistModel {
         PlaylistModel(
           id: 'curated_midnight_acid',
           title: 'Midnight Acid Mix',
-          author: 'Budiarti x Melo',
+          author: 'Budiarti x QT',
           description: 'Hypnotic late-night breakbeats & lossless synth textures.',
           coverUrl:
               'https://images.unsplash.com/photo-1518609878373-06d740f60d8b?auto=format&fit=crop&w=900&q=85',

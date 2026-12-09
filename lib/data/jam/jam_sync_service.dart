@@ -1282,7 +1282,7 @@ class JamSessionController extends StateNotifier<JamSessionState> {
     if (!WebSocketTransformer.isUpgradeRequest(req)) {
       req.response
         ..statusCode = HttpStatus.ok
-        ..write('Melo LAN Jam P2P endpoint')
+        ..write('QT Player LAN Jam P2P endpoint')
         ..close();
       return;
     }

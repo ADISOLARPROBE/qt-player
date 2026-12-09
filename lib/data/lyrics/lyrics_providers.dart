@@ -123,7 +123,7 @@ class LyricsRepository {
                 connectTimeout: const Duration(seconds: 4),
                 receiveTimeout: const Duration(seconds: 6),
                 headers: const <String, String>{
-                  'User-Agent': 'Melo/1.0',
+                  'User-Agent': 'QTPlayer/1.0',
                   'Accept': 'application/json',
                 },
                 validateStatus: (status) => status != null && status < 500,

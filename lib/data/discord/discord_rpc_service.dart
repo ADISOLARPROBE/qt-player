@@ -8,7 +8,7 @@ enum DiscordStatusFormat {
   songAndArtist('Song • Artist', 'Listening to {title} by {artist}'),
   titleOnly('Track Title Only', 'Listening to {title}'),
   artistAndAlbum('Artist • Album', '{artist} — {album}'),
-  meloAudiophile('Melo Audiophile Hi-Res', '{title} [{quality}]');
+  meloAudiophile('QT Player Audiophile Hi-Res', '{title} [{quality}]');
 
   final String label;
   final String template;

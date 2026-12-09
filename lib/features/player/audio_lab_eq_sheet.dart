@@ -106,14 +106,14 @@ class _AudioLabEqSheetState extends ConsumerState<AudioLabEqSheet> {
     return Container(
       height: sheetHeight,
       decoration: BoxDecoration(
-        color: const Color(0xFF151922),
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
+        color: const Color(0xFF0A0A0D),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
         border: Border(
-          top: BorderSide(color: Colors.white.withOpacity(0.16), width: 1.2),
+          top: BorderSide(color: Colors.white.withValues(alpha: 0.10), width: 1.0),
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.68),
+            color: Colors.black.withValues(alpha: 0.78),
             blurRadius: 34,
             offset: const Offset(0, -8),
           ),
@@ -125,10 +125,10 @@ class _AudioLabEqSheetState extends ConsumerState<AudioLabEqSheet> {
           children: [
             const SizedBox(height: 10),
             Container(
-              width: 40,
+              width: 38,
               height: 4,
               decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.18),
+                color: Colors.white.withValues(alpha: 0.20),
                 borderRadius: BorderRadius.circular(99),
               ),
             ),
@@ -145,10 +145,10 @@ class _AudioLabEqSheetState extends ConsumerState<AudioLabEqSheet> {
                       width: 36,
                       height: 36,
                       decoration: BoxDecoration(
-                        color: const Color(0xFF1D2330),
-                        borderRadius: BorderRadius.circular(10),
+                        color: const Color(0xFF141418),
+                        borderRadius: BorderRadius.circular(18),
                         border: Border.all(
-                          color: Colors.white.withOpacity(0.10),
+                          color: Colors.white.withValues(alpha: 0.09),
                         ),
                       ),
                       child: const Icon(
@@ -164,10 +164,10 @@ class _AudioLabEqSheetState extends ConsumerState<AudioLabEqSheet> {
                       height: 36,
                       padding: const EdgeInsets.symmetric(horizontal: 10),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF0E1118),
+                        color: const Color(0xFF141418),
                         borderRadius: BorderRadius.circular(18),
                         border: Border.all(
-                          color: const Color(0xFF2D3648),
+                          color: Colors.white.withValues(alpha: 0.08),
                         ),
                       ),
                       child: Row(
@@ -177,12 +177,12 @@ class _AudioLabEqSheetState extends ConsumerState<AudioLabEqSheet> {
                             child: const Icon(
                               Icons.chevron_left_rounded,
                               size: 18,
-                              color: Color(0xFF8E9AB0),
+                              color: Color(0xFF8C8E9B),
                             ),
                           ),
                           Expanded(
                             child: PopupMenuButton<String>(
-                              color: const Color(0xFF151922),
+                              color: const Color(0xFF141418),
                               onSelected: (preset) {
                                 HapticFeedback.selectionClick();
                                 eqCtrl.applyPreset(preset);
@@ -199,7 +199,7 @@ class _AudioLabEqSheetState extends ConsumerState<AudioLabEqSheet> {
                                               ? FontWeight.w700
                                               : FontWeight.w500,
                                           color: eqState.activePreset == p
-                                              ? const Color(0xFF38BDF8)
+                                              ? const Color(0xFFFF2D3B)
                                               : Colors.white,
                                         ),
                                       ),
@@ -215,7 +215,7 @@ class _AudioLabEqSheetState extends ConsumerState<AudioLabEqSheet> {
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w700,
                                   letterSpacing: 0.8,
-                                  color: const Color(0xFFDCE4F2),
+                                  color: Colors.white,
                                 ),
                               ),
                             ),
@@ -225,7 +225,7 @@ class _AudioLabEqSheetState extends ConsumerState<AudioLabEqSheet> {
                             child: const Icon(
                               Icons.chevron_right_rounded,
                               size: 18,
-                              color: Color(0xFF8E9AB0),
+                              color: Color(0xFF8C8E9B),
                             ),
                           ),
                         ],
@@ -241,26 +241,19 @@ class _AudioLabEqSheetState extends ConsumerState<AudioLabEqSheet> {
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 200),
                       height: 36,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: const Color(0xFF1A212E),
-                        borderRadius: BorderRadius.circular(9),
+                        color: eqState.isEnabled
+                            ? const Color(0xFFFF2D3B)
+                            : const Color(0xFF141418),
+                        borderRadius: BorderRadius.circular(18),
                         border: Border.all(
                           color: eqState.isEnabled
-                              ? const Color(0xFF38BDF8)
-                              : const Color(0xFF333C4E),
-                          width: 1.2,
+                              ? const Color(0xFFFF2D3B)
+                              : Colors.white.withValues(alpha: 0.09),
+                          width: 1.0,
                         ),
-                        boxShadow: eqState.isEnabled
-                            ? [
-                                BoxShadow(
-                                  color:
-                                      const Color(0xFF38BDF8).withOpacity(0.28),
-                                  blurRadius: 10,
-                                ),
-                              ]
-                            : null,
                       ),
                       child: Text(
                         eqState.isEnabled ? 'ON' : 'BYPASS',
@@ -268,8 +261,8 @@ class _AudioLabEqSheetState extends ConsumerState<AudioLabEqSheet> {
                           fontSize: 10.5,
                           fontWeight: FontWeight.w700,
                           color: eqState.isEnabled
-                              ? const Color(0xFF38BDF8)
-                              : const Color(0xFF7B8598),
+                              ? Colors.white
+                              : const Color(0xFF7D7F8C),
                         ),
                       ),
                     ),
@@ -293,19 +286,12 @@ class _AudioLabEqSheetState extends ConsumerState<AudioLabEqSheet> {
                       height: 158,
                       width: double.infinity,
                       decoration: BoxDecoration(
-                        color: const Color(0xFF0A0C12),
+                        color: const Color(0xFF060608),
                         borderRadius: BorderRadius.circular(18),
                         border: Border.all(
-                          color: const Color(0xFF283142),
-                          width: 1.4,
+                          color: Colors.white.withValues(alpha: 0.08),
+                          width: 1.1,
                         ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withOpacity(0.55),
-                            blurRadius: 12,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
                       ),
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(16),
@@ -333,7 +319,7 @@ class _AudioLabEqSheetState extends ConsumerState<AudioLabEqSheet> {
                           _VerticalHardwareFader(
                             label: 'IN',
                             valueNormalized: inNorm,
-                            railColor: const Color(0xFF38BDF8),
+                            railColor: const Color(0xFFFF2D3B),
                             readout:
                                 '${eqState.preampDb >= 0 ? '+' : ''}${eqState.preampDb.toStringAsFixed(0)}',
                             onDragActiveChanged: _setControlDragging,
@@ -357,7 +343,7 @@ class _AudioLabEqSheetState extends ConsumerState<AudioLabEqSheet> {
                                           title: 'SUB 1',
                                           subtitle: 'BASS',
                                           value: sub1Norm,
-                                          arcColor: const Color(0xFF38BDF8),
+                                          arcColor: const Color(0xFFFF2D3B),
                                           readoutPrimary:
                                               '${(sub1Norm * 100).round()}%',
                                           readoutUnit: '62 Hz',
@@ -377,7 +363,7 @@ class _AudioLabEqSheetState extends ConsumerState<AudioLabEqSheet> {
                                           title: 'SUB 2',
                                           subtitle: 'PUNCH',
                                           value: sub2Norm,
-                                          arcColor: const Color(0xFFFB923C),
+                                          arcColor: const Color(0xFFE5382B),
                                           readoutPrimary:
                                               '${sub2Db >= 0 ? '+' : ''}${sub2Db.toStringAsFixed(0)}dB',
                                           readoutUnit: '125 Hz',
@@ -403,7 +389,7 @@ class _AudioLabEqSheetState extends ConsumerState<AudioLabEqSheet> {
                                           title: 'TONE',
                                           subtitle: 'TUBE',
                                           value: toneNorm,
-                                          arcColor: const Color(0xFFF59E0B),
+                                          arcColor: Colors.white,
                                           readoutPrimary:
                                               '${toneDb >= 0 ? '+' : ''}${toneDb.toStringAsFixed(0)}dB',
                                           readoutUnit: '2 kHz',
@@ -425,7 +411,7 @@ class _AudioLabEqSheetState extends ConsumerState<AudioLabEqSheet> {
                                           title: 'STABILISE',
                                           subtitle: '3D AIR',
                                           value: spaceNorm,
-                                          arcColor: const Color(0xFFA855F7),
+                                          arcColor: const Color(0xFFFF2D3B),
                                           readoutPrimary:
                                               '${(spaceNorm * 100).round()}%',
                                           readoutUnit: 'WIDE',
@@ -451,7 +437,7 @@ class _AudioLabEqSheetState extends ConsumerState<AudioLabEqSheet> {
                           _VerticalHardwareFader(
                             label: 'OUT',
                             valueNormalized: outNorm,
-                            railColor: const Color(0xFFA855F7),
+                            railColor: Colors.white,
                             readout: '${(outNorm * 100).round()}',
                             onDragActiveChanged: _setControlDragging,
                             onChanged: (norm) {
@@ -468,9 +454,11 @@ class _AudioLabEqSheetState extends ConsumerState<AudioLabEqSheet> {
                     Container(
                       padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF1B202C),
+                        color: const Color(0xFF141418),
                         borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: const Color(0xFF2B3345)),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.08),
+                        ),
                       ),
                       child: Column(
                         children: [
@@ -482,7 +470,7 @@ class _AudioLabEqSheetState extends ConsumerState<AudioLabEqSheet> {
                                 style: GoogleFonts.jetBrainsMono(
                                   fontSize: 10,
                                   fontWeight: FontWeight.w700,
-                                  color: const Color(0xFF8A96AC),
+                                  color: const Color(0xFF8C8E9B),
                                 ),
                               ),
                               GestureDetector(
@@ -495,7 +483,7 @@ class _AudioLabEqSheetState extends ConsumerState<AudioLabEqSheet> {
                                   style: GoogleFonts.jetBrainsMono(
                                     fontSize: 10,
                                     fontWeight: FontWeight.w700,
-                                    color: const Color(0xFF38BDF8),
+                                    color: const Color(0xFFFF2D3B),
                                   ),
                                 ),
                               ),
@@ -535,9 +523,11 @@ class _AudioLabEqSheetState extends ConsumerState<AudioLabEqSheet> {
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF1B202C),
+                        color: const Color(0xFF141418),
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: const Color(0xFF2B3345)),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.08),
+                        ),
                       ),
                       child: Row(
                         children: [
@@ -546,7 +536,7 @@ class _AudioLabEqSheetState extends ConsumerState<AudioLabEqSheet> {
                             style: GoogleFonts.jetBrainsMono(
                               fontSize: 10,
                               fontWeight: FontWeight.w700,
-                              color: const Color(0xFF8A96AC),
+                              color: const Color(0xFF8C8E9B),
                             ),
                           ),
                           const SizedBox(width: 10),
@@ -570,16 +560,19 @@ class _AudioLabEqSheetState extends ConsumerState<AudioLabEqSheet> {
                                     ),
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
+                                        horizontal: 11,
                                       ),
                                       alignment: Alignment.center,
                                       decoration: BoxDecoration(
-                                        color: const Color(0xFF12161F),
-                                        borderRadius: BorderRadius.circular(7),
+                                        color: active
+                                            ? Colors.white
+                                            : const Color(0xFF0B0B0E),
+                                        borderRadius: BorderRadius.circular(14),
                                         border: Border.all(
                                           color: active
-                                              ? const Color(0xFF38BDF8)
-                                              : const Color(0xFF2B3345),
+                                              ? Colors.white
+                                              : Colors.white
+                                                  .withValues(alpha: 0.08),
                                         ),
                                       ),
                                       child: Text(
@@ -590,8 +583,8 @@ class _AudioLabEqSheetState extends ConsumerState<AudioLabEqSheet> {
                                           fontSize: 10,
                                           fontWeight: FontWeight.w700,
                                           color: active
-                                              ? const Color(0xFF38BDF8)
-                                              : const Color(0xFF8A96AC),
+                                              ? const Color(0xFF08080A)
+                                              : const Color(0xFF8C8E9B),
                                         ),
                                       ),
                                     ),
@@ -674,8 +667,8 @@ class _StudioParametricAnalyzerPainter extends CustomPainter {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [
-            const Color(0xFF475569).withOpacity(0.36),
-            const Color(0xFF0F172A).withOpacity(0.05),
+            Colors.white.withValues(alpha: 0.14),
+            Colors.transparent,
           ],
         ).createShader(Rect.fromLTWH(0, 0, w, h));
       canvas.drawPath(fftPath, fftFill);
@@ -694,9 +687,9 @@ class _StudioParametricAnalyzerPainter extends CustomPainter {
       final tracePaint = Paint()
         ..shader = const LinearGradient(
           colors: [
-            Color(0xFF38BDF8),
-            Color(0xFF818CF8),
-            Color(0xFFC084FC),
+            Color(0xFFFF2D3B),
+            Color(0xFFEAECEF),
+            Color(0xFFFF2D3B),
           ],
         ).createShader(Rect.fromLTWH(0, 0, w, h))
         ..style = PaintingStyle.stroke
@@ -712,18 +705,18 @@ class _StudioParametricAnalyzerPainter extends CustomPainter {
       centerNormX: 0.24,
       sigma: 0.11,
       peakHeightFactor: 0.30 + subBoost * 0.48,
-      topColor: const Color(0xFF6366F1),
-      bottomColor: const Color(0xFF3B82F6),
+      topColor: const Color(0xFFFF2D3B),
+      bottomColor: const Color(0xFF8A1018),
     );
 
     _drawBellCurve(
       canvas: canvas,
       size: size,
-      centerNormX: 0.44,
+      centerNormX: 0.48,
       sigma: 0.14,
       peakHeightFactor: 0.24 + midBoost * 0.44,
-      topColor: const Color(0xFFFB923C),
-      bottomColor: const Color(0xFFEC4899),
+      topColor: const Color(0xFFE5E7EB),
+      bottomColor: const Color(0xFF4B4D59),
     );
 
     _drawBellCurve(
@@ -732,8 +725,8 @@ class _StudioParametricAnalyzerPainter extends CustomPainter {
       centerNormX: 0.76,
       sigma: 0.13,
       peakHeightFactor: 0.18 + spaceBoost * 0.42,
-      topColor: const Color(0xFF38BDF8),
-      bottomColor: const Color(0xFF8B5CF6),
+      topColor: const Color(0xFFE5382B),
+      bottomColor: const Color(0xFF5C0F14),
     );
   }
 
@@ -827,19 +820,12 @@ class _HardwareKnobModule extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: const Color(0xFF1D222E),
+        color: const Color(0xFF141418),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: const Color(0xFF2D3547),
-          width: 1.1,
+          color: Colors.white.withValues(alpha: 0.08),
+          width: 1.0,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.32),
-            blurRadius: 8,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -867,16 +853,16 @@ class _HardwareKnobModule extends StatelessWidget {
                   height: 20,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: const Color(0xFF12161F),
+                    color: const Color(0xFF0A0A0D),
                     border: Border.all(
-                      color: isActive ? arcColor : const Color(0xFF364054),
+                      color: isActive ? arcColor : const Color(0xFF2D2E36),
                       width: 1.1,
                     ),
                   ),
                   child: Icon(
                     Icons.power_settings_new_rounded,
                     size: 11,
-                    color: isActive ? arcColor : const Color(0xFF667187),
+                    color: isActive ? arcColor : const Color(0xFF666875),
                   ),
                 ),
               ),
@@ -912,10 +898,10 @@ class _HardwareKnobModule extends StatelessWidget {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF0C0F16),
+                    color: const Color(0xFF0A0A0D),
                     borderRadius: BorderRadius.circular(9),
                     border: Border.all(
-                      color: arcColor.withOpacity(0.24),
+                      color: Colors.white.withValues(alpha: 0.08),
                     ),
                   ),
                   child: Column(
@@ -1043,8 +1029,8 @@ class _TactileRotaryKnobPainter extends CustomPainter {
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
         colors: [
-          Color(0xFF3E4759),
-          Color(0xFF1A202B),
+          Color(0xFF34353F),
+          Color(0xFF141418),
         ],
       ).createShader(capRect);
     canvas.drawCircle(center, knobRadius, bevelPaint);
@@ -1054,8 +1040,8 @@ class _TactileRotaryKnobPainter extends CustomPainter {
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
         colors: [
-          Color(0xFF2B3242),
-          Color(0xFF1D222E),
+          Color(0xFF23242B),
+          Color(0xFF15151A),
         ],
       ).createShader(capRect);
     canvas.drawCircle(center, knobRadius - 2.0, topCapPaint);
@@ -1114,9 +1100,11 @@ class _VerticalHardwareFader extends StatelessWidget {
       width: 36,
       padding: const EdgeInsets.symmetric(vertical: 10),
       decoration: BoxDecoration(
-        color: const Color(0xFF12161F),
+        color: const Color(0xFF141418),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFF283042)),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.08),
+        ),
       ),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1126,7 +1114,7 @@ class _VerticalHardwareFader extends StatelessWidget {
             style: GoogleFonts.jetBrainsMono(
               fontSize: 9.5,
               fontWeight: FontWeight.w700,
-              color: const Color(0xFF9AA6BC),
+              color: const Color(0xFF8C8E9B),
             ),
           ),
           GestureDetector(
@@ -1220,8 +1208,8 @@ class _DualRailFaderPainter extends CustomPainter {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [
-            Color(0xFF424C60),
-            Color(0xFF232936),
+            Color(0xFF34353E),
+            Color(0xFF1C1D24),
           ],
         ).createShader(capRect.outerRect),
     );
@@ -1293,7 +1281,7 @@ class _StudioBandFader extends StatelessWidget {
                   width: 3,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: const Color(0xFF0D1017),
+                      color: const Color(0xFF0A0A0D),
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
@@ -1305,7 +1293,7 @@ class _StudioBandFader extends StatelessWidget {
                     width: 3,
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: const Color(0xFF38BDF8),
+                        color: const Color(0xFFFF2D3B),
                         borderRadius: BorderRadius.circular(2),
                       ),
                     ),
@@ -1316,11 +1304,11 @@ class _StudioBandFader extends StatelessWidget {
                     width: 14,
                     height: 14,
                     decoration: BoxDecoration(
-                      color: const Color(0xFF2D3648),
+                      color: const Color(0xFF22232B),
                       borderRadius: BorderRadius.circular(3),
                       border: Border.all(
                         color: isEnabled
-                            ? const Color(0xFF38BDF8).withOpacity(0.65)
+                            ? Colors.white.withValues(alpha: 0.72)
                             : Colors.white24,
                         width: 1,
                       ),
@@ -1336,7 +1324,7 @@ class _StudioBandFader extends StatelessWidget {
           maxLines: 1,
           style: GoogleFonts.jetBrainsMono(
             fontSize: 8.5,
-            color: const Color(0xFF8A96AC),
+            color: const Color(0xFF8C8E9B),
           ),
         ),
       ],

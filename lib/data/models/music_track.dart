@@ -407,7 +407,7 @@ class MusicTrack {
     MusicTrack(
       id: 'track_8_neon_drift',
       title: 'Neon Drift 1984',
-      artist: 'Melo Modular',
+      artist: 'QT Modular',
       album: 'Cybernetic Bloom',
       duration: Duration(minutes: 4, seconds: 5),
       coverUrl:

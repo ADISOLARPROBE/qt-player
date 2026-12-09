@@ -64,9 +64,9 @@ class _JamPartyScreenState extends ConsumerState<JamPartyScreen> {
   Future<void> _shareRoomCode(JamSessionState jamState) async {
     final code = jamState.roomCode;
     final text = jamState.transportMode == JamTransportMode.nearbyWifiP2P
-        ? 'Join my Melo LAN Jam room! Enter $code on the same Wi-Fi network.'
-        : 'Join my Melo Jamming Party ("${jamState.roomName}")! Enter room code: $code';
-    await Share.share(text, subject: 'Melo Jamming Party Invite');
+        ? 'Join my QT Player LAN Jam room! Enter $code on the same Wi-Fi network.'
+        : 'Join my QT Player Jamming Party ("${jamState.roomName}")! Enter room code: $code';
+    await Share.share(text, subject: 'QT Player Jamming Party Invite');
   }
 
   Future<void> _handleCreateRoom() async {

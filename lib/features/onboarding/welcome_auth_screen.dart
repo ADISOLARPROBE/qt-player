@@ -257,7 +257,7 @@ class _WelcomeAuthScreenState extends ConsumerState<WelcomeAuthScreen> {
           padding: const EdgeInsets.fromLTRB(26, 16, 26, 22),
           child: Column(
             children: [
-              // Top bar: N-Music MELO brand mark + right Server URL button
+              // Top bar: QT PLAYER brand mark + right Server URL button
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -265,9 +265,9 @@ class _WelcomeAuthScreenState extends ConsumerState<WelcomeAuthScreen> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        'M E L O',
+                        'QT PLAYER',
                         style: GoogleFonts.jetBrainsMono(
-                          fontSize: 15,
+                          fontSize: 14.5,
                           fontWeight: FontWeight.w700,
                           letterSpacing: 1.8,
                           color: Colors.white,
