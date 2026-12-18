@@ -1,16 +1,70 @@
-# QT Player
+<div align="center">
+  <img src="docs/assets/logo.jpg" alt="QT Player Logo" width="128" height="128" style="border-radius: 28px;" />
+  <h1>QT Player</h1>
+  <p>
+    <strong>An open-source Android music player built with Flutter, Riverpod &amp; just_audio</strong><br/>
+    Unifying local audio files, on-demand YouTube streaming, Spotify playlist imports, synced lyrics, studio EQ, and real-time Jamming Party rooms.
+  </p>
 
-An open-source Android music player built with **Flutter**, **Riverpod**, and **just_audio**, paired with a **Node.js + Express + TypeScript + PostgreSQL (Prisma)** backend for persistent authentication, cloud library sync, and real-time Jamming Party rooms.
+  <p>
+    <img src="https://img.shields.io/badge/Flutter-3.x-02569B?style=for-the-badge&logo=flutter&logoColor=white" alt="Flutter" />
+    <img src="https://img.shields.io/badge/Dart-3.2+-0175C2?style=for-the-badge&logo=dart&logoColor=white" alt="Dart" />
+    <img src="https://img.shields.io/badge/Node.js-Express%20%2B%20TS-339933?style=for-the-badge&logo=node.js&logoColor=white" alt="Node.js" />
+    <img src="https://img.shields.io/badge/PostgreSQL-Prisma-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL" />
+    <img src="https://img.shields.io/badge/License-MIT-FF2D3B?style=for-the-badge" alt="MIT License" />
+  </p>
+</div>
 
-QT Player unifies **local device audio files**, **on-demand YouTube audio streams** (no YouTube Data API key required), and **metadata-matched tracks** (such as imported Spotify playlists) into a single seamless playback pipeline.
+---
+
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center" width="25%">
+      <img src="docs/assets/home.jpg" alt="Home Screen" width="100%" /><br/>
+      <sub><b>Home &amp; World Trending</b></sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="docs/assets/now-playing.jpg" alt="Now Playing Waveform" width="100%" /><br/>
+      <sub><b>Waveform Now Playing</b></sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="docs/assets/lyrics.jpg" alt="Synced Lyrics" width="100%" /><br/>
+      <sub><b>Synced Lyrics</b></sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="docs/assets/equalizer.jpg" alt="10-Band Equalizer" width="100%" /><br/>
+      <sub><b>10-Band Studio EQ</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="25%">
+      <img src="docs/assets/explore.jpg" alt="Explore & Top Charts" width="100%" /><br/>
+      <sub><b>Explore &amp; Top Charts</b></sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="docs/assets/playlist.jpg" alt="Playlist Detail" width="100%" /><br/>
+      <sub><b>Playlists &amp; Imports</b></sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="docs/assets/party-lobby.png" alt="Jamming Party Lobby" width="100%" /><br/>
+      <sub><b>Jamming Party Lobby</b></sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="docs/assets/party-room.jpg" alt="Live Jam Room" width="100%" /><br/>
+      <sub><b>Live Synced Jam Room</b></sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
 ## Key Features
 
 - **Unified Multi-Source Playback (`Local` + `YouTube` + `Matched`)**
-  - Direct playback for local files and `content://` URIs.
-  - Pure-Dart YouTube search and audio-only stream extraction via `youtube_explode_dart` (`YouTubeAudioService`) with an in-memory TTL stream cache.
+  - Direct playback for local device audio files and `content://` URIs.
+  - Pure-Dart YouTube search and audio-only stream extraction via `youtube_explode_dart` (`YouTubeAudioService`) with an in-memory TTL stream cache — **no YouTube Data API key required**.
   - Ephemeral signed stream URLs are never written to disk or PostgreSQL; permanent locators are stored instead and resolved just-in-time on playback.
   - Automatic HTTP 403 / expired-URL cache invalidation & retry, plus background next-track pre-resolution near the end of the active song.
 - **Discovery & Home**
@@ -55,6 +109,7 @@ QT Player unifies **local device audio files**, **on-demand YouTube audio stream
 │           ├── jam/             # Socket.IO Jamming Party room sync
 │           ├── sync/            # Offline-first bootstrap & idempotent batch outbox
 │           └── user/            # Protected user profile endpoints
+├── docs/assets/                 # Logo & app screenshots for README
 ├── lib/
 │   ├── app.dart                 # Root QtMusicApp & 5-tab MainShellScreen
 │   ├── core/                    # Theme, palette extraction, platform bridge, shared widgets
