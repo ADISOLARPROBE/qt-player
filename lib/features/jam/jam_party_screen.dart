@@ -14,7 +14,7 @@ import '../../data/auth/auth_provider.dart';
 import '../../data/jam/jam_sync_service.dart';
 import '../../data/models/jam_session_model.dart';
 import '../../data/models/music_track.dart';
-import '../../data/playback/melo_audio_handler.dart';
+import '../../data/playback/qt_audio_handler.dart';
 import '../../data/youtube/youtube_music_service.dart';
 
 /// Party / Listen Together screen:
@@ -422,11 +422,11 @@ class _JamPartyScreenState extends ConsumerState<JamPartyScreen> {
     JamSessionState jamState,
     double bottomPadding,
   ) {
-    final playerPos = ref.watch(meloPlayerProvider.select((s) => s.position));
+    final playerPos = ref.watch(qtPlayerProvider.select((s) => s.position));
     final playerPlaying =
-        ref.watch(meloPlayerProvider.select((s) => s.isPlaying));
-    final playerState = ref.watch(meloPlayerProvider);
-    final playerCtrl = ref.read(meloPlayerProvider.notifier);
+        ref.watch(qtPlayerProvider.select((s) => s.isPlaying));
+    final playerState = ref.watch(qtPlayerProvider);
+    final playerCtrl = ref.read(qtPlayerProvider.notifier);
     final myUserId = ref.watch(
       authControllerProvider.select((s) => s.user?.id ?? 'local_user'),
     );

@@ -10,7 +10,7 @@ import '../auth/auth_provider.dart';
 import '../models/jam_session_model.dart';
 import '../models/music_track.dart';
 import '../playback/local_library_service.dart';
-import '../playback/melo_audio_handler.dart';
+import '../playback/qt_audio_handler.dart';
 
 /// Compatibility getters for any UI consumers inspecting legacy property names.
 extension JamSessionStateCompat on JamSessionState {
@@ -90,7 +90,7 @@ class JamSessionController extends StateNotifier<JamSessionState> {
   void _listenToHostPlayerChanges() {
     _playerSubscription?.close();
     _playerSubscription = _ref.listen<PlayerUiState>(
-      meloPlayerProvider,
+      qtPlayerProvider,
       (prev, next) {
         if (!mounted || _applyingRemoteSync || !state.isActive || !state.isHost) {
           return;
@@ -142,7 +142,7 @@ class JamSessionController extends StateNotifier<JamSessionState> {
   }) async {
     await leaveRoom();
 
-    final playerState = _ref.read(meloPlayerProvider);
+    final playerState = _ref.read(qtPlayerProvider);
     final currentTrack = playerState.currentTrack;
     final trimmedName = roomName?.trim();
     final effectiveRoomName = (trimmedName != null && trimmedName.isNotEmpty)
@@ -681,7 +681,7 @@ class JamSessionController extends StateNotifier<JamSessionState> {
       );
     }
 
-    final playerState = _ref.read(meloPlayerProvider);
+    final playerState = _ref.read(qtPlayerProvider);
     final drift = authoritativePosMs - playerState.position.inMilliseconds;
 
     state = state.copyWith(
@@ -717,8 +717,8 @@ class JamSessionController extends StateNotifier<JamSessionState> {
     if (!mounted || _applyingRemoteSync) return;
     _applyingRemoteSync = true;
     try {
-      final playerCtrl = _ref.read(meloPlayerProvider.notifier);
-      final playerState = _ref.read(meloPlayerProvider);
+      final playerCtrl = _ref.read(qtPlayerProvider.notifier);
+      final playerState = _ref.read(qtPlayerProvider);
       final targetPos = Duration(milliseconds: max(0, authoritativePosMs));
 
       if (remoteTrack != null && playerState.currentTrack?.id != remoteTrack.id) {
@@ -765,9 +765,9 @@ class JamSessionController extends StateNotifier<JamSessionState> {
   Future<void> _pauseLocalPlayerSilently() async {
     _applyingRemoteSync = true;
     try {
-      final playerState = _ref.read(meloPlayerProvider);
+      final playerState = _ref.read(qtPlayerProvider);
       if (playerState.isPlaying) {
-        await _ref.read(meloPlayerProvider.notifier).pause();
+        await _ref.read(qtPlayerProvider.notifier).pause();
       }
     } catch (_) {
     } finally {
@@ -824,9 +824,9 @@ class JamSessionController extends StateNotifier<JamSessionState> {
       );
       return;
     }
-    final playerCtrl = _ref.read(meloPlayerProvider.notifier);
+    final playerCtrl = _ref.read(qtPlayerProvider.notifier);
     await playerCtrl.togglePlayPause();
-    final updated = _ref.read(meloPlayerProvider);
+    final updated = _ref.read(qtPlayerProvider);
     _emitHostSyncState(
       track: updated.currentTrack,
       isPlaying: updated.isPlaying,
@@ -841,7 +841,7 @@ class JamSessionController extends StateNotifier<JamSessionState> {
       );
       return;
     }
-    final playerCtrl = _ref.read(meloPlayerProvider.notifier);
+    final playerCtrl = _ref.read(qtPlayerProvider.notifier);
     if (state.sharedQueue.length > 1) {
       final currentId = state.syncedTrackId;
       final idx = state.sharedQueue.indexWhere((q) => q.track.id == currentId);
@@ -851,7 +851,7 @@ class JamSessionController extends StateNotifier<JamSessionState> {
     } else {
       await playerCtrl.skipNext();
     }
-    final updated = _ref.read(meloPlayerProvider);
+    final updated = _ref.read(qtPlayerProvider);
     _emitHostSyncState(
       track: updated.currentTrack,
       isPlaying: updated.isPlaying,
@@ -866,9 +866,9 @@ class JamSessionController extends StateNotifier<JamSessionState> {
       );
       return;
     }
-    final playerCtrl = _ref.read(meloPlayerProvider.notifier);
+    final playerCtrl = _ref.read(qtPlayerProvider.notifier);
     await playerCtrl.skipPrevious();
-    final updated = _ref.read(meloPlayerProvider);
+    final updated = _ref.read(qtPlayerProvider);
     _emitHostSyncState(
       track: updated.currentTrack,
       isPlaying: updated.isPlaying,
@@ -878,9 +878,9 @@ class JamSessionController extends StateNotifier<JamSessionState> {
 
   Future<void> hostSeekTo(Duration position) async {
     if (!state.isHost) return;
-    final playerCtrl = _ref.read(meloPlayerProvider.notifier);
+    final playerCtrl = _ref.read(qtPlayerProvider.notifier);
     await playerCtrl.seek(position);
-    final updated = _ref.read(meloPlayerProvider);
+    final updated = _ref.read(qtPlayerProvider);
     _emitHostSyncState(
       track: updated.currentTrack,
       isPlaying: updated.isPlaying,
@@ -1185,7 +1185,7 @@ class JamSessionController extends StateNotifier<JamSessionState> {
 
     _p2pBroadcastTimer = Timer.periodic(const Duration(seconds: 3), (_) {
       if (!mounted || !state.isActive || !state.isHost) return;
-      final player = _ref.read(meloPlayerProvider);
+      final player = _ref.read(qtPlayerProvider);
       _broadcastP2pPayload({
         'type': 'sync_playback',
         'track': player.currentTrack?.toJson(),
@@ -1307,7 +1307,7 @@ class JamSessionController extends StateNotifier<JamSessionState> {
         onDone: () => _p2pClients.remove(socket),
         onError: (_) => _p2pClients.remove(socket),
       );
-      final player = _ref.read(meloPlayerProvider);
+      final player = _ref.read(qtPlayerProvider);
       socket.add(jsonEncode({
         'type': 'room_snapshot',
         'roomName': state.roomName,
@@ -1412,7 +1412,7 @@ class JamSessionController extends StateNotifier<JamSessionState> {
     final track = trackMap != null ? MusicTrack.fromJson(trackMap) : null;
     final playing = decoded['isPlaying'] as bool? ?? false;
     final posMs = (decoded['positionMs'] as num?)?.toInt() ?? 0;
-    final drift = posMs - _ref.read(meloPlayerProvider).position.inMilliseconds;
+    final drift = posMs - _ref.read(qtPlayerProvider).position.inMilliseconds;
 
     state = state.copyWith(
       syncedTrack: track ?? state.syncedTrack,
@@ -1433,7 +1433,7 @@ class JamSessionController extends StateNotifier<JamSessionState> {
 
   void _broadcastP2pRoomSnapshot() {
     if (!state.isHost) return;
-    final player = _ref.read(meloPlayerProvider);
+    final player = _ref.read(qtPlayerProvider);
     _broadcastP2pPayload({
       'type': 'room_snapshot',
       'roomName': state.roomName,

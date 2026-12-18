@@ -15,7 +15,7 @@ if (hasKeystore) {
 }
 
 android {
-    namespace = "in.melo.melo_music_player"
+    namespace = "in.qt.qt_music_player"
     compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
@@ -25,7 +25,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "in.melo.melo_music_player"
+        applicationId = "in.qt.qt_music_player"
         minSdk = 24
         targetSdk = 36
         versionCode = flutter.versionCode

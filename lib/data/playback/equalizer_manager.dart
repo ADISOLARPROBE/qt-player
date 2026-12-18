@@ -7,7 +7,7 @@ import 'package:just_audio/just_audio.dart';
 
 import 'local_library_service.dart';
 
-/// Represents a 10-band equalizer preset ported from Melo's `EqualizerPreset.kt`.
+/// Represents a 10-band equalizer preset ported from Qt's `EqualizerPreset.kt`.
 @immutable
 class EqualizerPreset {
   final String id;
@@ -144,7 +144,7 @@ class EqualizerPreset {
   }
 }
 
-/// Complete state for Melo's 10-band Equalizer, Hardware DSP effects, and Kurate 32-bar Spectrum Visualizer.
+/// Complete state for Qt's 10-band Equalizer, Hardware DSP effects, and Kurate 32-bar Spectrum Visualizer.
 @immutable
 class EqualizerState {
   final bool isEnabled;
@@ -237,7 +237,7 @@ class EqualizerState {
   }
 }
 
-/// Port of Melo's 10-band `EqualizerManager.kt` with live audio-reactive 32-bar spectrum levels.
+/// Port of Qt's 10-band `EqualizerManager.kt` with live audio-reactive 32-bar spectrum levels.
 class EqualizerNotifier extends StateNotifier<EqualizerState> {
   static const int numBands = 10;
   static const double minLevelDb = -15.0;
@@ -246,7 +246,7 @@ class EqualizerNotifier extends StateNotifier<EqualizerState> {
   static const int spectrumBarCount = 32;
 
   static const MethodChannel _dspChannel =
-      MethodChannel('in.melo.melo_music_player/platform');
+      MethodChannel('in.qt.qt_music_player/platform');
 
   final Ref? _ref;
   Timer? _spectrumTimer;

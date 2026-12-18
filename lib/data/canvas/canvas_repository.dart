@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/music_track.dart';
 
-/// Where a looping motion cover came from (`CanvasSource` in Melo).
+/// Where a looping motion cover came from (`CanvasSource` in Qt).
 enum CanvasSource {
   apple('Apple Music Motion'),
   spotify('Spotify Canvas'),
@@ -16,7 +16,7 @@ enum CanvasSource {
   final String label;
 }
 
-/// A looping motion video cover standing in for static album artwork (`CanvasArtwork` in Melo).
+/// A looping motion video cover standing in for static album artwork (`CanvasArtwork` in Qt).
 class CanvasArtwork {
   const CanvasArtwork({
     required this.url,
@@ -66,7 +66,7 @@ class CanvasArtwork {
   }
 }
 
-/// Ported from Melo's `CanvasRepository.kt`, `AppleMusicCanvas.kt` & `CommunityCanvas.kt`.
+/// Ported from Qt's `CanvasRepository.kt`, `AppleMusicCanvas.kt` & `CommunityCanvas.kt`.
 /// Strips upload noise from track titles (`(Official Video)`, `| Movie Name`, `[4K]`),
 /// looks up looping motion video covers across Apple Music (`editorialVideo`) and
 /// Community Canvas (`https://vivimusicanvas.mkmdevilmi.workers.dev/canvas.json`)
@@ -167,7 +167,7 @@ class CanvasRepository {
   }
 
   /// Looks up looping motion covers across Apple Music and Community Canvas in parallel,
-  /// storing the result in the 64-entry in-memory LRU cache (`shareClipsFor` in Melo).
+  /// storing the result in the 64-entry in-memory LRU cache (`shareClipsFor` in Qt).
   Future<Map<CanvasSource, CanvasArtwork>> fetchCanvasClips(
     MusicTrack track,
   ) async {

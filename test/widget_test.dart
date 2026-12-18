@@ -5,20 +5,21 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:melo_music_player/app.dart';
-import 'package:melo_music_player/core/widgets/floating_glass_dock.dart';
-import 'package:melo_music_player/data/auth/auth_api_client.dart';
-import 'package:melo_music_player/data/auth/auth_provider.dart';
-import 'package:melo_music_player/data/auth/token_storage.dart';
-import 'package:melo_music_player/data/jam/jam_sync_service.dart';
-import 'package:melo_music_player/data/models/jam_session_model.dart';
-import 'package:melo_music_player/data/models/music_track.dart';
-import 'package:melo_music_player/data/playback/local_library_service.dart';
-import 'package:melo_music_player/data/playback/melo_audio_handler.dart';
-import 'package:melo_music_player/data/spotify/spotify_import_service.dart';
-import 'package:melo_music_player/features/jam/jam_party_screen.dart';
-import 'package:melo_music_player/features/player/capsule_mini_player.dart';
-import 'package:melo_music_player/features/player/now_playing_screen.dart';
+import 'package:qt_music_player/app.dart';
+import 'package:qt_music_player/core/widgets/floating_glass_dock.dart';
+import 'package:qt_music_player/data/auth/auth_api_client.dart';
+import 'package:qt_music_player/data/auth/auth_provider.dart';
+import 'package:qt_music_player/data/auth/token_storage.dart';
+import 'package:qt_music_player/data/jam/jam_sync_service.dart';
+import 'package:qt_music_player/data/models/jam_session_model.dart';
+import 'package:qt_music_player/data/models/music_track.dart';
+import 'package:qt_music_player/data/playback/local_library_service.dart';
+import 'package:qt_music_player/data/playback/qt_audio_handler.dart';
+import 'package:qt_music_player/data/spotify/spotify_import_service.dart';
+import 'package:qt_music_player/data/youtube/youtube_audio_service.dart';
+import 'package:qt_music_player/features/jam/jam_party_screen.dart';
+import 'package:qt_music_player/features/player/capsule_mini_player.dart';
+import 'package:qt_music_player/features/player/now_playing_screen.dart';
 
 /// Deterministic HTTP adapter simulating Express `/api/auth/*`, `/api/user/me`,
 /// and `/api/sync/*` endpoints (including offline failures & idempotent outbox replay).
@@ -532,7 +533,7 @@ void main() {
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
-          child: const MeloMusicApp(),
+          child: const QtMusicApp(),
         ),
       );
       await tester.pump(const Duration(milliseconds: 300));
@@ -610,7 +611,7 @@ void main() {
       expect(await storage.getRefreshToken(), isNot(equals(oldRefreshToken)));
 
       // 6. Mini-Player -> Now Playing transition & Equalizer modal
-      container.read(meloPlayerProvider.notifier).playTrack(sampleTrack);
+      container.read(qtPlayerProvider.notifier).playTrack(sampleTrack);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 280));
       expect(find.byIcon(Icons.skip_next_rounded), findsOneWidget);
@@ -805,4 +806,89 @@ void main() {
         );
     expect(newLogin, isTrue);
   });
+
+  test(
+    'Unified MusicTrack sources strip ephemeral stream URLs on persistence and YouTubeAudioService manages TTL cache',
+    () {
+      // 1. Local track preserves file path untouched
+      final local = MusicTrack.local(
+        id: 'local_1',
+        title: 'Offline Song',
+        artist: 'Local Artist',
+        filePathOrUri: '/storage/emulated/0/Music/song.flac',
+      );
+      expect(local.isLocalTrack, isTrue);
+      expect(local.youtubeVideoId, isNull);
+      expect(
+        local.toJson()['streamUrl'],
+        '/storage/emulated/0/Music/song.flac',
+      );
+
+      // 2. YouTube track strips signed googlevideo URLs when serialized to disk/cloud
+      final yt = MusicTrack.youtube(
+        videoId: 'dQw4w9WgXcQ',
+        title: 'Online Hit',
+        artist: 'Channel Artist',
+      ).copyWith(
+        streamUrl:
+            'https://rr3---sn-ab5l6nzy.googlevideo.com/videoplayback?expire=1899999999&itag=251',
+      );
+      expect(yt.isYouTubeTrack, isTrue);
+      expect(yt.youtubeVideoId, 'dQw4w9WgXcQ');
+      final ytJson = yt.toJson();
+      expect(ytJson['streamUrl'], 'ytm:track:dQw4w9WgXcQ');
+      expect(ytJson['streamUrl'].toString().contains('googlevideo.com'), isFalse);
+
+      // 3. Matched track stores metadata + optional matchedVideoId without expiring URLs
+      final matched = MusicTrack.matched(
+        id: 'sp_track_99',
+        title: 'Blinding Lights',
+        artist: 'The Weeknd',
+        duration: const Duration(minutes: 3, seconds: 20),
+        matchedVideoId: '4NRXx6U8ABQ',
+      ).copyWith(
+        streamUrl:
+            'https://rr1---sn-ab5l6nzy.googlevideo.com/videoplayback?expire=1899999999&itag=140',
+      );
+      expect(matched.isMatchedTrack, isTrue);
+      expect(matched.youtubeVideoId, '4NRXx6U8ABQ');
+      final matchedJson = matched.toJson();
+      expect(matchedJson['streamUrl'], 'matched:sp_track_99');
+      expect(
+        matchedJson['streamUrl'].toString().contains('googlevideo.com'),
+        isFalse,
+      );
+
+      final roundTrip = MusicTrack.fromJson(matchedJson);
+      expect(roundTrip.source, TrackSource.matched);
+      expect(roundTrip.youtubeVideoId, '4NRXx6U8ABQ');
+
+      // 4. ResolvedYouTubeAudioStream TTL expiry & service lifecycle
+      final activeEntry = ResolvedYouTubeAudioStream(
+        videoId: '4NRXx6U8ABQ',
+        streamUrl: 'https://example.com/audio.m4a',
+        headers: const {},
+        container: 'mp4',
+        codec: 'AAC',
+        bitrateKbps: 128,
+        expiresAt: DateTime.now().add(const Duration(minutes: 20)),
+      );
+      final expiredEntry = ResolvedYouTubeAudioStream(
+        videoId: '4NRXx6U8ABQ',
+        streamUrl: 'https://example.com/audio.m4a',
+        headers: const {},
+        container: 'mp4',
+        codec: 'AAC',
+        bitrateKbps: 128,
+        expiresAt: DateTime.now().subtract(const Duration(seconds: 1)),
+      );
+      expect(activeEntry.isExpired(), isFalse);
+      expect(expiredEntry.isExpired(), isTrue);
+
+      final service = YouTubeAudioService();
+      expect(service.peekCachedStream('4NRXx6U8ABQ'), isNull);
+      service.invalidateCache('4NRXx6U8ABQ');
+      service.dispose();
+    },
+  );
 }

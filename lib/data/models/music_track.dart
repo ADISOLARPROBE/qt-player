@@ -1,8 +1,9 @@
 import 'package:flutter/foundation.dart';
 
-/// Origin source of a playable track across Melo's multi-source architecture.
+/// Origin source of a playable track across the unified multi-source playback pipeline.
 enum TrackSource {
-  youtube('YouTube Music'),
+  youtube('YouTube'),
+  matched('Matched Track'),
   addon('Lossless Add-on'),
   local('Local Storage');
 
@@ -11,6 +12,8 @@ enum TrackSource {
 
   static TrackSource fromName(String? value) {
     switch (value?.toLowerCase()) {
+      case 'matched':
+        return TrackSource.matched;
       case 'addon':
         return TrackSource.addon;
       case 'local':
@@ -140,8 +143,8 @@ class StreamQualityInfo {
   }
 }
 
-/// Core immutable track representation unifying YouTube Music InnerTube,
-/// Lossless Add-on resolvers, and Local device audio files.
+/// Core immutable track representation unifying local device files,
+/// on-demand YouTube tracks, and metadata-matched external tracks.
 @immutable
 class MusicTrack {
   final String id;
@@ -159,6 +162,7 @@ class MusicTrack {
   final bool isDownloaded;
   final String channelId;
   final String channelTitle;
+  final String? matchedVideoId;
 
   const MusicTrack({
     required this.id,
@@ -176,7 +180,161 @@ class MusicTrack {
     this.isDownloaded = false,
     this.channelId = '',
     this.channelTitle = '',
+    this.matchedVideoId,
   });
+
+  /// Constructs a local device audio track (file path or `content://` URI).
+  factory MusicTrack.local({
+    required String id,
+    required String title,
+    required String artist,
+    required String filePathOrUri,
+    String album = 'Local Music',
+    Duration duration = Duration.zero,
+    String coverUrl = '',
+    String genre = 'Local',
+  }) {
+    return MusicTrack(
+      id: id,
+      title: title,
+      artist: artist,
+      album: album,
+      duration: duration,
+      coverUrl: coverUrl,
+      streamUrl: filePathOrUri,
+      source: TrackSource.local,
+      genre: genre,
+      qualityInfo: StreamQualityInfo.highAac320,
+      isDownloaded: true,
+    );
+  }
+
+  /// Constructs an online YouTube track identified by [videoId].
+  /// Never stores a raw expiring stream URL; stream resolution happens on demand.
+  factory MusicTrack.youtube({
+    required String videoId,
+    required String title,
+    required String artist,
+    String album = 'YouTube',
+    Duration duration = Duration.zero,
+    String coverUrl = '',
+    String channelId = '',
+    String channelTitle = '',
+    String genre = 'YouTube',
+  }) {
+    final cleanId = extractCanonicalVideoId(videoId) ?? videoId.trim();
+    return MusicTrack(
+      id: 'ytm:track:$cleanId',
+      title: title,
+      artist: artist,
+      album: album,
+      duration: duration,
+      coverUrl: coverUrl.isNotEmpty
+          ? coverUrl
+          : 'https://i.ytimg.com/vi/$cleanId/hqdefault.jpg',
+      streamUrl: 'ytm:track:$cleanId',
+      source: TrackSource.youtube,
+      genre: genre,
+      qualityInfo: StreamQualityInfo.standardOpus160,
+      channelId: channelId,
+      channelTitle: channelTitle.isNotEmpty ? channelTitle : artist,
+    );
+  }
+
+  /// Constructs a metadata-only track (e.g. from Spotify or external catalog)
+  /// that resolves to the best matching YouTube `videoId` just before playback.
+  factory MusicTrack.matched({
+    required String id,
+    required String title,
+    required String artist,
+    String album = 'Single',
+    Duration duration = Duration.zero,
+    String coverUrl = '',
+    String genre = 'Music',
+    String? matchedVideoId,
+  }) {
+    final cleanKey = id.startsWith('matched:') ? id : 'matched:$id';
+    return MusicTrack(
+      id: cleanKey,
+      title: title,
+      artist: artist,
+      album: album,
+      duration: duration,
+      coverUrl: coverUrl,
+      streamUrl: cleanKey,
+      source: TrackSource.matched,
+      genre: genre,
+      qualityInfo: StreamQualityInfo.standardOpus160,
+      matchedVideoId: matchedVideoId,
+    );
+  }
+
+  bool get isLocalTrack => source == TrackSource.local;
+  bool get isYouTubeTrack => source == TrackSource.youtube;
+  bool get isMatchedTrack => source == TrackSource.matched;
+
+  /// Extracts the 11-character YouTube `videoId` when available.
+  String? get youtubeVideoId {
+    if (matchedVideoId != null && matchedVideoId!.trim().isNotEmpty) {
+      return extractCanonicalVideoId(matchedVideoId!) ?? matchedVideoId!.trim();
+    }
+    if (source == TrackSource.local) return null;
+    return extractCanonicalVideoId(id) ??
+        (isEphemeralStreamUrl(streamUrl)
+            ? null
+            : extractCanonicalVideoId(streamUrl));
+  }
+
+  static final RegExp _videoIdRegex = RegExp(r'^[a-zA-Z0-9_-]{11}$');
+
+  static String? extractCanonicalVideoId(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    for (final prefix in const ['ytm:track:', 'yt:track:', 'yt:']) {
+      if (trimmed.startsWith(prefix)) {
+        final candidate = trimmed.substring(prefix.length).trim();
+        if (_videoIdRegex.hasMatch(candidate)) return candidate;
+      }
+    }
+    if (_videoIdRegex.hasMatch(trimmed)) return trimmed;
+    final uri = Uri.tryParse(trimmed);
+    if (uri != null) {
+      final vParam = uri.queryParameters['v'];
+      if (vParam != null && _videoIdRegex.hasMatch(vParam)) return vParam;
+      if (uri.host.contains('youtu.be') && uri.pathSegments.isNotEmpty) {
+        final seg = uri.pathSegments.first;
+        if (_videoIdRegex.hasMatch(seg)) return seg;
+      }
+    }
+    return null;
+  }
+
+  /// Returns true if [url] is a temporary signed media stream URL that must never be persisted.
+  static bool isEphemeralStreamUrl(String url) {
+    final lower = url.trim().toLowerCase();
+    if (lower.isEmpty) return false;
+    return lower.contains('googlevideo.com') ||
+        lower.contains('expire=') ||
+        lower.contains('itag=');
+  }
+
+  /// Safe, non-expiring logical locator suitable for local/cloud persistence.
+  String get persistedStreamLocator {
+    if (source == TrackSource.local) {
+      return streamUrl;
+    }
+    if (source == TrackSource.matched) {
+      return id.startsWith('matched:') ? id : 'matched:$id';
+    }
+    if (source == TrackSource.youtube) {
+      final vid = youtubeVideoId;
+      if (vid != null && vid.isNotEmpty) {
+        return 'ytm:track:$vid';
+      }
+      return isEphemeralStreamUrl(streamUrl) ? id : streamUrl;
+    }
+    return isEphemeralStreamUrl(streamUrl) ? id : streamUrl;
+  }
 
   String get channelName => channelTitle.isNotEmpty ? channelTitle : artist;
 
@@ -203,6 +361,7 @@ class MusicTrack {
     bool? isDownloaded,
     String? channelId,
     String? channelTitle,
+    String? matchedVideoId,
   }) {
     return MusicTrack(
       id: id ?? this.id,
@@ -220,9 +379,11 @@ class MusicTrack {
       isDownloaded: isDownloaded ?? this.isDownloaded,
       channelId: channelId ?? this.channelId,
       channelTitle: channelTitle ?? this.channelTitle,
+      matchedVideoId: matchedVideoId ?? this.matchedVideoId,
     );
   }
 
+  /// Serializes track metadata while strictly stripping ephemeral YouTube stream URLs.
   Map<String, dynamic> toJson() => {
         'id': id,
         'title': title,
@@ -230,7 +391,7 @@ class MusicTrack {
         'album': album,
         'durationMs': duration.inMilliseconds,
         'coverUrl': coverUrl,
-        'streamUrl': streamUrl,
+        'streamUrl': persistedStreamLocator,
         'source': source.name,
         'genre': genre,
         'canvasVideoUrl': canvasVideoUrl,
@@ -239,11 +400,21 @@ class MusicTrack {
         'isDownloaded': isDownloaded,
         'channelId': channelId,
         'channelTitle': channelTitle,
+        if (matchedVideoId != null && matchedVideoId!.isNotEmpty)
+          'matchedVideoId': matchedVideoId,
       };
 
   factory MusicTrack.fromJson(Map<String, dynamic> json) {
+    final parsedSource = TrackSource.fromName(json['source'] as String?);
+    final rawStream = json['streamUrl'] as String? ?? '';
+    final parsedId = json['id'] as String? ?? 'unknown_id';
+    final safeStream = (parsedSource != TrackSource.local &&
+            isEphemeralStreamUrl(rawStream))
+        ? parsedId
+        : rawStream;
+
     return MusicTrack(
-      id: json['id'] as String? ?? 'unknown_id',
+      id: parsedId,
       title: json['title'] as String? ?? 'Untitled Track',
       artist: json['artist'] as String? ?? 'Unknown Artist',
       album: json['album'] as String? ?? 'Single',
@@ -251,8 +422,8 @@ class MusicTrack {
         milliseconds: (json['durationMs'] as num?)?.toInt() ?? 163000,
       ),
       coverUrl: json['coverUrl'] as String? ?? '',
-      streamUrl: json['streamUrl'] as String? ?? '',
-      source: TrackSource.fromName(json['source'] as String?),
+      streamUrl: safeStream,
+      source: parsedSource,
       genre: json['genre'] as String? ?? 'Music',
       canvasVideoUrl: json['canvasVideoUrl'] as String?,
       qualityInfo: json['qualityInfo'] is Map<String, dynamic>
@@ -264,6 +435,7 @@ class MusicTrack {
       isDownloaded: json['isDownloaded'] as bool? ?? false,
       channelId: json['channelId'] as String? ?? '',
       channelTitle: json['channelTitle'] as String? ?? '',
+      matchedVideoId: json['matchedVideoId'] as String?,
     );
   }
 

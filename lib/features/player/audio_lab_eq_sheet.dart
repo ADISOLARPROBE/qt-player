@@ -7,7 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/widgets/press_bounce.dart';
 import '../../data/playback/equalizer_manager.dart';
-import '../../data/playback/melo_audio_handler.dart';
+import '../../data/playback/qt_audio_handler.dart';
 
 /// Tactile Studio Hardware Synth & Parametric Equalizer Sheet
 /// - Matte slate-gunmetal studio rack (`#151922`) with chamfered hardware modules
@@ -86,8 +86,8 @@ class _AudioLabEqSheetState extends ConsumerState<AudioLabEqSheet> {
   Widget build(BuildContext context) {
     final eqState = ref.watch(equalizerProvider);
     final eqCtrl = ref.read(equalizerProvider.notifier);
-    final playerState = ref.watch(meloPlayerProvider);
-    final playerCtrl = ref.read(meloPlayerProvider.notifier);
+    final playerState = ref.watch(qtPlayerProvider);
+    final playerCtrl = ref.read(qtPlayerProvider.notifier);
 
     final sub1Norm = (eqState.bassBoostStrength / 1000.0).clamp(0.0, 1.0);
     final sub2Db =

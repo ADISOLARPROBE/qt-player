@@ -20,7 +20,7 @@ Future<void> main() async {
   );
   runApp(
     const ProviderScope(
-      child: MeloMusicApp(),
+      child: QtMusicApp(),
     ),
   );
 }

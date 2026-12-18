@@ -5,7 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/widgets/press_bounce.dart';
 import '../../data/playback/local_library_service.dart';
-import '../../data/playback/melo_audio_handler.dart';
+import '../../data/playback/qt_audio_handler.dart';
 import '../../data/youtube/youtube_music_service.dart';
 import 'add_to_playlist_sheet.dart';
 import 'artist_detail_screen.dart';
@@ -149,8 +149,8 @@ class _MyMusicScreenState extends ConsumerState<MyMusicScreen> {
   Widget build(BuildContext context) {
     final libState = ref.watch(libraryProvider);
     final libCtrl = ref.read(libraryProvider.notifier);
-    final playerState = ref.watch(meloPlayerProvider);
-    final playerCtrl = ref.read(meloPlayerProvider.notifier);
+    final playerState = ref.watch(qtPlayerProvider);
+    final playerCtrl = ref.read(qtPlayerProvider.notifier);
     final channelsAsync = ref.watch(youtubeChannelsProvider);
     final channels = channelsAsync.valueOrNull ?? const <YouTubeChannelInfo>[];
 
@@ -382,7 +382,7 @@ class _MyMusicScreenState extends ConsumerState<MyMusicScreen> {
     required LibraryState libState,
     required LocalLibraryNotifier libCtrl,
     required PlayerUiState playerState,
-    required MeloPlayerController playerCtrl,
+    required QtPlayerController playerCtrl,
     required List<YouTubeChannelInfo> channels,
     required bool isLoadingChannels,
   }) {

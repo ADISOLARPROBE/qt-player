@@ -8,7 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/music_track.dart';
 import '../youtube/youtube_music_service.dart';
 
-/// One quality choice offered by an add-on's manifest (`AddonQualityOption` in Melo).
+/// One quality choice offered by an add-on's manifest (`AddonQualityOption` in Qt).
 class AddonQualityOption {
   const AddonQualityOption({
     required this.value,
@@ -31,7 +31,7 @@ class AddonQualityOption {
   }
 }
 
-/// Configuration for a high-bitrate 320kbps AAC / Lossless FLAC add-on endpoint (`AddonConfig` in Melo).
+/// Configuration for a high-bitrate 320kbps AAC / Lossless FLAC add-on endpoint (`AddonConfig` in Qt).
 class AddonConfig {
   const AddonConfig({
     required this.id,
@@ -114,7 +114,7 @@ class AddonConfig {
   static const List<AddonConfig> defaultAddons = <AddonConfig>[];
 }
 
-/// Ported from Melo's `StreamFormat.beats(other)`:
+/// Ported from Qt's `StreamFormat.beats(other)`:
 /// Compares two [StreamQualityInfo] instances where `isLossless > bitDepth > sampleRateHz > bitrateKbps`.
 extension StreamQualityComparison on StreamQualityInfo {
   bool beats(StreamQualityInfo? other) {
@@ -132,7 +132,7 @@ extension StreamQualityComparison on StreamQualityInfo {
   }
 }
 
-/// A resolved stream from an add-on or seamless YouTube Music fallback (`ResolvedStream` in Melo).
+/// A resolved stream from an add-on or seamless YouTube Music fallback (`ResolvedStream` in Qt).
 class ResolvedAddonStream {
   const ResolvedAddonStream({
     required this.addonId,
@@ -163,7 +163,7 @@ class ResolvedAddonStream {
 
 typedef ResolvedStream = ResolvedAddonStream;
 
-/// Ported from Melo's `AddonResolver.kt`, `AddonClient.kt` & `AddonMatcher.kt`.
+/// Ported from Qt's `AddonResolver.kt`, `AddonClient.kt` & `AddonMatcher.kt`.
 /// Queries enabled 320kbps AAC / lossless FLAC add-on resolvers in parallel,
 /// picks the highest-quality stream (`lossless > bitDepth > sampleRate > kbps`),
 /// and provides instant fallback to the YouTube Music stream at the exact same
@@ -373,7 +373,7 @@ class AddonResolver extends ChangeNotifier {
     );
   }
 
-  /// Parallel query across all enabled add-ons (`directStream` in Melo's `AddonResolver.kt`).
+  /// Parallel query across all enabled add-ons (`directStream` in Qt's `AddonResolver.kt`).
   /// Orders candidates by `StreamQualityInfo.beats` (`lossless > bitDepth > sampleRate > kbps`),
   /// breaking ties by the user's add-on priority order.
   Future<ResolvedAddonStream?> resolveDirectAddonStream(

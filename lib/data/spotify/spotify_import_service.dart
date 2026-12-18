@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 
 import '../models/music_track.dart';
+import '../youtube/youtube_audio_service.dart';
 import '../youtube/youtube_music_service.dart';
 
 class SpotifyTrackStub {
@@ -138,10 +139,14 @@ class SpotifyImportService {
     return parsed;
   }
 
-  /// Matches Spotify track stubs to playable YouTube Music tracks in small parallel batches.
+  /// Matches Spotify track stubs to playable [MusicTrack] items using [YouTubeAudioService.matchTrack]
+  /// (duration + official-audio scoring) with fallback to [YouTubeMusicService.search].
+  /// Stores metadata + `matchedVideoId` without persisting any expiring stream URLs.
   Future<List<MusicTrack>> matchTracksOnYouTube({
     required List<SpotifyTrackStub> stubs,
+    required YouTubeAudioService youtubeAudioService,
     required YouTubeMusicService youtubeService,
+    String defaultCoverUrl = '',
     int maxTracks = 50,
     void Function(int completed, int total, String currentTitle)? onProgress,
   }) async {
@@ -158,16 +163,35 @@ class SpotifyImportService {
 
       final results = await Future.wait<MusicTrack?>(
         batch.map((stub) async {
-          final query = '${stub.title} ${stub.artist}'.trim();
           try {
-            final found = await youtubeService.search(query, limit: 2);
-            final ytMatch = found.firstWhere(
-              (t) => t.source == TrackSource.youtube,
-              orElse: () => found.isNotEmpty ? found.first : throw StateError('empty'),
+            final videoId = await youtubeAudioService.matchTrack(
+              title: stub.title,
+              artist: stub.artist,
+              expectedDuration:
+                  stub.duration > Duration.zero ? stub.duration : null,
             );
-            return ytMatch;
+            return MusicTrack.matched(
+              id: 'spotify_$videoId',
+              title: stub.title,
+              artist: stub.artist,
+              duration: stub.duration > Duration.zero
+                  ? stub.duration
+                  : const Duration(minutes: 3, seconds: 15),
+              coverUrl: 'https://i.ytimg.com/vi/$videoId/hqdefault.jpg',
+              matchedVideoId: videoId,
+            );
           } catch (_) {
-            return null;
+            final query = '${stub.title} ${stub.artist}'.trim();
+            try {
+              final found = await youtubeService.search(query, limit: 2);
+              return found.firstWhere(
+                (t) => t.source == TrackSource.youtube,
+                orElse: () =>
+                    found.isNotEmpty ? found.first : throw StateError('empty'),
+              );
+            } catch (_) {
+              return null;
+            }
           }
         }),
       );
@@ -176,7 +200,11 @@ class SpotifyImportService {
         completed++;
         final item = results[j];
         if (item != null && seenIds.add(item.id)) {
-          matched.add(item);
+          matched.add(
+            item.coverUrl.isEmpty && defaultCoverUrl.isNotEmpty
+                ? item.copyWith(coverUrl: defaultCoverUrl)
+                : item,
+          );
         }
         onProgress?.call(completed, total, batch[j].title);
       }

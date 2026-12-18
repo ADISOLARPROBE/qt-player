@@ -12,7 +12,7 @@
 -keep class androidx.media3.** { *; }
 -keep class com.google.android.exoplayer2.** { *; }
 -keep class android.media.audiofx.** { *; }
--keep class in.melo.melo_music_player.** { *; }
+-keep class in.qt.qt_music_player.** { *; }
 -dontwarn com.google.errorprone.annotations.**
 -dontwarn com.google.android.play.core.**
 -dontwarn org.checkerframework.**

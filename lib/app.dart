@@ -5,7 +5,7 @@ import 'core/theme/app_typography.dart';
 import 'core/theme/artwork_palette.dart';
 import 'core/widgets/floating_glass_dock.dart';
 import 'data/jam/jam_sync_service.dart';
-import 'data/playback/melo_audio_handler.dart';
+import 'data/playback/qt_audio_handler.dart';
 import 'data/youtube/youtube_music_service.dart';
 import 'features/auth/auth_gate.dart';
 import 'features/home/home_screen.dart';
@@ -16,8 +16,8 @@ import 'features/library/unified_search_screen.dart';
 import 'features/player/capsule_mini_player.dart';
 import 'features/profile/profile_screen.dart';
 
-class MeloMusicApp extends ConsumerWidget {
-  const MeloMusicApp({super.key});
+class QtMusicApp extends ConsumerWidget {
+  const QtMusicApp({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -72,7 +72,7 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
   @override
   Widget build(BuildContext context) {
     final showMiniPlayer = ref.watch(
-      meloPlayerProvider.select(
+      qtPlayerProvider.select(
         (s) => s.currentTrack != null && (s.isPlaying || s.hasPlaybackStarted),
       ),
     );

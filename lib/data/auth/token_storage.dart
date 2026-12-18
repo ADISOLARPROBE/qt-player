@@ -36,7 +36,7 @@ class SecureTokenStorage implements TokenStorage {
   static const String _kRefreshTokenKey = 'qt_auth_refresh_token';
   static const String _kCachedUserKey = 'qt_auth_cached_user';
   static const String _kApiBaseUrlKey = 'qt_auth_api_base_url';
-  static const String _kHiveMirrorBox = 'melo_user_profile_v1';
+  static const String _kHiveMirrorBox = 'qt_user_profile_v1';
 
   final FlutterSecureStorage _storage;
 

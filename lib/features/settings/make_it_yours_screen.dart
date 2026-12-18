@@ -5,20 +5,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/artwork_palette.dart';
-import '../../core/theme/melo_glass.dart';
+import '../../core/theme/qt_glass.dart';
 import '../../core/widgets/press_bounce.dart';
 import '../../data/addons/addon_resolver.dart';
 import '../../data/discord/discord_rpc_service.dart';
 import '../../data/playback/equalizer_manager.dart';
-import '../../data/playback/melo_audio_handler.dart';
+import '../../data/playback/qt_audio_handler.dart';
 import '../../data/youtube/youtube_music_service.dart';
 import '../player/audio_lab_eq_sheet.dart';
 
-/// Port of Melo's `"Make It Yours"` customization screen (`SPEC.md` §4.5):
+/// Port of Qt's `"Make It Yours"` customization screen (`SPEC.md` §4.5):
 /// - **Liquid Glass Tuner**: Live interactive sliders for `Style` (`Glass`, `Frost`, `Solid`),
 ///   `Transparency` (`0.0..1.0`), `Blur Radius` (`0..32 dp`), `Saturation` (`0.0..2.0`),
 ///   and `Glass Tint` color circles (`Song Artwork`, `Lime #C8E05B`, `Lavender #D5A8F8`,
-///   `Mint #8FE3BC`, `Ice Blue`, `Amethyst`, `Monochrome`) updating `meloSurfaceProvider` in real time.
+///   `Mint #8FE3BC`, `Ice Blue`, `Amethyst`, `Monochrome`) updating `qtSurfaceProvider` in real time.
 /// - **Audio Quality & Lossless Add-ons**: Wi-Fi vs. Mobile Data quality pickers
 ///   (`Low 96kbps`, `Normal 160kbps`, `High 320kbps AAC`, `Lossless 24-bit FLAC`) +
 ///   Direct Source Stream toggle (`AddonResolver`).
@@ -40,7 +40,7 @@ class MakeItYoursScreen extends ConsumerWidget {
       builder: (dialogCtx) {
         return Dialog(
           backgroundColor: Colors.transparent,
-          child: MeloGlassContainer(
+          child: QtGlassContainer(
             borderRadius: 26,
             fillColor: AppColors.elevatedCard,
             opacity: 0.96,
@@ -175,7 +175,7 @@ class MakeItYoursScreen extends ConsumerWidget {
       builder: (dialogCtx) {
         return Dialog(
           backgroundColor: Colors.transparent,
-          child: MeloGlassContainer(
+          child: QtGlassContainer(
             borderRadius: 26,
             fillColor: AppColors.elevatedCard,
             opacity: 0.96,
@@ -277,7 +277,7 @@ class MakeItYoursScreen extends ConsumerWidget {
       builder: (dialogCtx) {
         return Dialog(
           backgroundColor: Colors.transparent,
-          child: MeloGlassContainer(
+          child: QtGlassContainer(
             borderRadius: 26,
             fillColor: AppColors.elevatedCard,
             opacity: 0.96,
@@ -381,12 +381,12 @@ class MakeItYoursScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final surfaceOpts = ref.watch(meloSurfaceProvider);
-    final surfaceCtrl = ref.read(meloSurfaceProvider.notifier);
+    final surfaceOpts = ref.watch(qtSurfaceProvider);
+    final surfaceCtrl = ref.read(qtSurfaceProvider.notifier);
     final palette = ref.watch(artworkPaletteProvider);
 
-    final playerState = ref.watch(meloPlayerProvider);
-    final playerCtrl = ref.read(meloPlayerProvider.notifier);
+    final playerState = ref.watch(qtPlayerProvider);
+    final playerCtrl = ref.read(qtPlayerProvider.notifier);
 
     final addonResolver = ref.watch(addonResolverProvider);
     final eqState = ref.watch(equalizerProvider);
@@ -459,7 +459,7 @@ class MakeItYoursScreen extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
               child: PressBounce(
                 onTap: () => AudioLabEqSheet.show(context),
-                child: MeloGlassContainer(
+                child: QtGlassContainer(
                   borderRadius: 26,
                   padding: const EdgeInsets.all(18),
                   child: Row(
@@ -583,11 +583,11 @@ class MakeItYoursScreen extends ConsumerWidget {
   }
 
   Widget _buildLiquidGlassTunerCard({
-    required MeloSurfaceOptions surfaceOpts,
-    required MeloSurfaceNotifier surfaceCtrl,
+    required QtSurfaceOptions surfaceOpts,
+    required QtSurfaceNotifier surfaceCtrl,
     required ArtworkPalette palette,
   }) {
-    return MeloGlassContainer(
+    return QtGlassContainer(
       borderRadius: 28,
       padding: const EdgeInsets.all(18),
       child: Column(
@@ -620,7 +620,7 @@ class MakeItYoursScreen extends ConsumerWidget {
 
           // Style Selector: Glass | Frost | Solid
           Row(
-            children: MeloSurfaceStyle.values.map((style) {
+            children: QtSurfaceStyle.values.map((style) {
               final isSelected = surfaceOpts.style == style;
               return Expanded(
                 child: Padding(
@@ -704,10 +704,10 @@ class MakeItYoursScreen extends ConsumerWidget {
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               physics: const BouncingScrollPhysics(),
-              itemCount: MeloGlassTint.values.length,
+              itemCount: QtGlassTint.values.length,
               separatorBuilder: (_, __) => const SizedBox(width: 12),
               itemBuilder: (context, index) {
-                final tint = MeloGlassTint.values[index];
+                final tint = QtGlassTint.values[index];
                 final isSelected = surfaceOpts.tint == tint;
                 final swatchColor = tint.resolveColor(palette: palette);
 
@@ -742,7 +742,7 @@ class MakeItYoursScreen extends ConsumerWidget {
                             ? Icon(
                                 Icons.check_rounded,
                                 size: 18,
-                                color: tint == MeloGlassTint.black
+                                color: tint == QtGlassTint.black
                                     ? AppColors.textPrimary
                                     : AppColors.textDark,
                               )
@@ -848,10 +848,10 @@ class MakeItYoursScreen extends ConsumerWidget {
     required BuildContext context,
     required WidgetRef ref,
     required PlayerUiState playerState,
-    required MeloPlayerController playerCtrl,
+    required QtPlayerController playerCtrl,
     required AddonResolver addonResolver,
   }) {
-    return MeloGlassContainer(
+    return QtGlassContainer(
       borderRadius: 28,
       padding: const EdgeInsets.all(18),
       child: Column(
@@ -1151,7 +1151,7 @@ class MakeItYoursScreen extends ConsumerWidget {
     required DiscordRpcState discordState,
     required DiscordRpcNotifier discordCtrl,
   }) {
-    return MeloGlassContainer(
+    return QtGlassContainer(
       borderRadius: 28,
       padding: const EdgeInsets.all(18),
       child: Column(

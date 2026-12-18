@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -12,7 +12,7 @@ import 'package:video_player/video_player.dart';
 import '../../core/widgets/press_bounce.dart';
 import '../../data/models/music_track.dart';
 import '../../data/playback/local_library_service.dart';
-import '../../data/playback/melo_audio_handler.dart';
+import '../../data/playback/qt_audio_handler.dart';
 import '../../data/youtube/youtube_music_service.dart';
 import '../library/add_to_playlist_sheet.dart';
 import '../library/artist_detail_screen.dart';
@@ -99,9 +99,9 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
       }
       await controller.setVolume(0);
       await controller.setLooping(true);
-      final currentPos = ref.read(meloPlayerProvider).position;
+      final currentPos = ref.read(qtPlayerProvider).position;
       await controller.seekTo(currentPos);
-      if (ref.read(meloPlayerProvider).isPlaying) {
+      if (ref.read(qtPlayerProvider).isPlaying) {
         await controller.play();
       }
       setState(() => _videoReady = true);
@@ -153,7 +153,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     BuildContext context,
     List<MusicTrack> queue,
     String activeId,
-    MeloPlayerController playerCtrl,
+    QtPlayerController playerCtrl,
   ) {
     showModalBottomSheet<void>(
       context: context,
@@ -266,7 +266,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     BuildContext context,
     MusicTrack track,
     List<MusicTrack> queue,
-    MeloPlayerController playerCtrl,
+    QtPlayerController playerCtrl,
   ) {
     showModalBottomSheet<void>(
       context: context,
@@ -354,8 +354,8 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final playerState = ref.watch(meloPlayerProvider);
-    final playerCtrl = ref.read(meloPlayerProvider.notifier);
+    final playerState = ref.watch(qtPlayerProvider);
+    final playerCtrl = ref.read(qtPlayerProvider.notifier);
     final libState = ref.watch(libraryProvider);
     final libCtrl = ref.read(libraryProvider.notifier);
 
@@ -664,8 +664,80 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                       color: Colors.white,
                     ),
                   ),
+                  if (playerState.isResolvingStream) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'Resolving online audio stream...',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w500,
+                        color: const Color(0xFF9EA2B3),
+                      ),
+                    ),
+                  ],
 
-                  const SizedBox(height: 20),
+                  if (playerState.hasError) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF1F1114),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color:
+                              const Color(0xFFFF3B2F).withValues(alpha: 0.38),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.error_outline_rounded,
+                            size: 17,
+                            color: Color(0xFFFF3B2F),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              playerState.playbackError!,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 11.5,
+                                color: Colors.white.withValues(alpha: 0.90),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          PressBounce(
+                            onTap: playerCtrl.retryCurrentTrack,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                'Retry',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: const Color(0xFF08080A),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+
+                  const SizedBox(height: 16),
 
                   // 4. Minimal Crimson Transport Row (`|<`   [||]   `>|`)
                   Row(
@@ -693,7 +765,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                             ),
                           ),
                           alignment: Alignment.center,
-                          child: playerState.isBuffering
+                          child: playerState.isLoadingAudio
                               ? const SizedBox(
                                   width: 20,
                                   height: 20,
@@ -703,9 +775,11 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                                   ),
                                 )
                               : Icon(
-                                  playerState.isPlaying
-                                      ? Icons.pause_rounded
-                                      : Icons.play_arrow_rounded,
+                                  playerState.hasError
+                                      ? Icons.refresh_rounded
+                                      : playerState.isPlaying
+                                          ? Icons.pause_rounded
+                                          : Icons.play_arrow_rounded,
                                   size: 26,
                                   color: const Color(0xFFFF3B2F),
                                 ),

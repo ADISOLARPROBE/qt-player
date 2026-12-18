@@ -12,7 +12,7 @@ import '../../core/widgets/avatar_image.dart';
 import '../../core/widgets/press_bounce.dart';
 import '../../data/models/music_track.dart';
 import '../../data/playback/local_library_service.dart';
-import '../../data/playback/melo_audio_handler.dart';
+import '../../data/playback/qt_audio_handler.dart';
 import '../../data/youtube/youtube_music_service.dart';
 import '../library/add_to_playlist_sheet.dart';
 import '../library/artist_detail_screen.dart';
@@ -119,7 +119,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
     // Granular selectors prevent rebuilding HomeScreen on every 500ms playback position tick
     final currentTrackId = ref.watch(
-      meloPlayerProvider.select((s) => s.currentTrack?.id),
+      qtPlayerProvider.select((s) => s.currentTrack?.id),
     );
     final userAvatarUrl = ref.watch(
       libraryProvider.select((s) => s.userAvatarUrl),
@@ -135,7 +135,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
 
     final libCtrl = ref.read(libraryProvider.notifier);
-    final playerCtrl = ref.read(meloPlayerProvider.notifier);
+    final playerCtrl = ref.read(qtPlayerProvider.notifier);
 
     final likedIdSet = likedTracks.map((t) => t.id).toSet();
     final savedYtIdSet = savedYtPlaylists.map((p) => p.browseId).toSet();

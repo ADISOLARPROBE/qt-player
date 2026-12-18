@@ -2,7 +2,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
 
 import '../models/music_track.dart';
-import 'melo_audio_handler.dart';
+import 'qt_audio_handler.dart';
 
 /// Global singleton instance of the Android/iOS background media notification handler.
 SystemMediaNotificationHandler? systemMediaNotificationHandler;
@@ -18,7 +18,7 @@ Future<SystemMediaNotificationHandler?> initSystemMediaNotificationHandler() asy
     final handler = await AudioService.init<SystemMediaNotificationHandler>(
       builder: () => SystemMediaNotificationHandler(),
       config: const AudioServiceConfig(
-        androidNotificationChannelId: 'in.melo.melo_music_player.channel.audio',
+        androidNotificationChannelId: 'in.qt.qt_music_player.channel.audio',
         androidNotificationChannelName: 'Music Playback',
         androidNotificationChannelDescription:
             'Background music playback and media controls',
@@ -35,7 +35,7 @@ Future<SystemMediaNotificationHandler?> initSystemMediaNotificationHandler() asy
   }
 }
 
-/// Bridges `MeloPlayerController` state and transport controls with Android's
+/// Bridges `QtPlayerController` state and transport controls with Android's
 /// system notification & lock-screen media session (`BaseAudioHandler`).
 class SystemMediaNotificationHandler extends BaseAudioHandler with SeekHandler {
   Future<void> Function()? _onPlay;

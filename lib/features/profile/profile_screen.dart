@@ -11,7 +11,7 @@ import '../../data/auth/auth_provider.dart';
 import '../../data/models/music_track.dart';
 import '../../data/models/playlist_model.dart';
 import '../../data/playback/local_library_service.dart';
-import '../../data/playback/melo_audio_handler.dart';
+import '../../data/playback/qt_audio_handler.dart';
 import '../../data/youtube/youtube_music_service.dart';
 import '../library/playlist_detail_screen.dart';
 import '../player/audio_lab_eq_sheet.dart';
@@ -287,8 +287,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   }
 
   void _showSettingsSheet(BuildContext context, LibraryState libState) {
-    final playerState = ref.watch(meloPlayerProvider);
-    final playerCtrl = ref.read(meloPlayerProvider.notifier);
+    final playerState = ref.watch(qtPlayerProvider);
+    final playerCtrl = ref.read(qtPlayerProvider.notifier);
 
     showModalBottomSheet<void>(
       context: context,
@@ -463,7 +463,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final libState = ref.watch(libraryProvider);
     final authState = ref.watch(authControllerProvider);
     final authUser = authState.user;
-    final playerCtrl = ref.read(meloPlayerProvider.notifier);
+    final playerCtrl = ref.read(qtPlayerProvider.notifier);
 
     final displayName =
         (authUser != null && authUser.name.trim().isNotEmpty)
@@ -1043,7 +1043,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   Widget _buildSongsList(
     BuildContext context,
     List<MusicTrack> songs,
-    MeloPlayerController playerCtrl,
+    QtPlayerController playerCtrl,
   ) {
     if (songs.isEmpty) {
       return ListView(

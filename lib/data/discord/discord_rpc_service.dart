@@ -8,14 +8,14 @@ enum DiscordStatusFormat {
   songAndArtist('Song • Artist', 'Listening to {title} by {artist}'),
   titleOnly('Track Title Only', 'Listening to {title}'),
   artistAndAlbum('Artist • Album', '{artist} — {album}'),
-  meloAudiophile('QT Player Audiophile Hi-Res', '{title} [{quality}]');
+  qtAudiophile('QT Player Audiophile Hi-Res', '{title} [{quality}]');
 
   final String label;
   final String template;
   const DiscordStatusFormat(this.label, this.template);
 }
 
-/// State model for Melo's Kizzy-style Discord Rich Presence service (`KizzyRPC`).
+/// State model for Qt's Kizzy-style Discord Rich Presence service (`KizzyRPC`).
 @immutable
 class DiscordRpcState {
   final bool isConnected;
@@ -100,7 +100,7 @@ class DiscordRpcState {
   }
 }
 
-/// Port of Melo's Kizzy-style Discord Rich Presence gateway manager.
+/// Port of Qt's Kizzy-style Discord Rich Presence gateway manager.
 class DiscordRpcNotifier extends StateNotifier<DiscordRpcState> {
   MusicTrack? _lastTrack;
   String? _lastJamRoomCode = 'JAM-842';

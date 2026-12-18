@@ -1,4 +1,4 @@
-name: melo_music_player
+name: qt_music_player
 description: QT Player — Android Music Player with Multi-Client InnerTube, Synced Lyrics, Equalizer, and Dual-Mode Jamming Party.
 publish_to: 'none'
 version: 1.0.0+1
@@ -25,6 +25,7 @@ dependencies:
   network_info_plus: ^5.0.3
   video_player: ^2.9.1
   share_plus: ^9.0.0
+  youtube_explode_dart: ^3.1.0
 
 dev_dependencies:
   flutter_test:

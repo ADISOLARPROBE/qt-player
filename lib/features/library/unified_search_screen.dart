@@ -8,12 +8,13 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../core/widgets/press_bounce.dart';
 import '../../data/models/music_track.dart';
 import '../../data/playback/local_library_service.dart';
-import '../../data/playback/melo_audio_handler.dart';
+import '../../data/playback/qt_audio_handler.dart';
+import '../../data/youtube/youtube_audio_service.dart';
 import '../../data/youtube/youtube_music_service.dart';
 import 'add_to_playlist_sheet.dart';
 import 'artist_detail_screen.dart';
 
-/// Minimal Kronos Search Screen for YouTube Songs, YouTube Channels, and Local Music.
+/// Unified Search Screen for Online YouTube Tracks, Local Device Files, and Channels.
 class UnifiedSearchScreen extends ConsumerStatefulWidget {
   const UnifiedSearchScreen({super.key});
 
@@ -29,12 +30,14 @@ class _UnifiedSearchScreenState extends ConsumerState<UnifiedSearchScreen> {
 
   String _selectedTab = 'All';
   bool _isSearchingRemote = false;
+  String? _searchErrorMessage;
   List<MusicTrack> _remoteResults = [];
   List<String> _suggestions = [];
 
   static const List<String> _tabs = [
     'All',
     'YouTube',
+    'Local',
     'Channels',
   ];
 
@@ -54,36 +57,74 @@ class _UnifiedSearchScreenState extends ConsumerState<UnifiedSearchScreen> {
       setState(() {
         _remoteResults = [];
         _suggestions = [];
+        _searchErrorMessage = null;
         _isSearchingRemote = false;
       });
       return;
     }
 
     _debounce = Timer(const Duration(milliseconds: 300), () async {
-      if (!mounted) return;
-      setState(() => _isSearchingRemote = true);
-      try {
-        final ytm = ref.read(youtubeMusicServiceProvider);
-        final futures = await Future.wait<dynamic>([
-          ytm.fetchSearchSuggestions(trimmed),
-          ytm.search(trimmed, limit: 25),
-        ]);
-        if (!mounted) return;
-        setState(() {
-          _suggestions = futures[0] as List<String>;
-          _remoteResults = (futures[1] as List<MusicTrack>)
-              .where((t) => t.source == TrackSource.youtube)
-              .toList();
-          _isSearchingRemote = false;
-        });
-        if (trimmed.length >= 3 && _remoteResults.isNotEmpty) {
-          ref.read(libraryProvider.notifier).recordSearchQuery(trimmed);
-        }
-      } catch (_) {
-        if (!mounted) return;
-        setState(() => _isSearchingRemote = false);
-      }
+      await _performOnlineSearch(trimmed, fetchSuggestions: true);
     });
+  }
+
+  Future<void> _performOnlineSearch(
+    String trimmed, {
+    required bool fetchSuggestions,
+  }) async {
+    if (!mounted || trimmed.isEmpty) return;
+    setState(() {
+      _isSearchingRemote = true;
+      _searchErrorMessage = null;
+    });
+
+    final ytAudio = ref.read(youtubeAudioServiceProvider);
+    final ytm = ref.read(youtubeMusicServiceProvider);
+
+    List<String> nextSuggestions = const <String>[];
+    if (fetchSuggestions) {
+      try {
+        nextSuggestions = await ytm.fetchSearchSuggestions(trimmed);
+      } catch (_) {}
+    }
+
+    List<MusicTrack> foundTracks = const <MusicTrack>[];
+    String? errorMsg;
+
+    try {
+      foundTracks = await ytAudio.searchTracks(trimmed, limit: 25);
+    } on YouTubeAudioException catch (err) {
+      errorMsg = err.message;
+    } catch (_) {
+      errorMsg = 'Could not search YouTube right now.';
+    }
+
+    // Seamless fallback to secondary InnerTube search if primary search returned empty
+    if (foundTracks.isEmpty) {
+      try {
+        final fallback = await ytm.search(trimmed, limit: 25);
+        final ytOnly =
+            fallback.where((t) => t.source == TrackSource.youtube).toList();
+        if (ytOnly.isNotEmpty) {
+          foundTracks = ytOnly;
+          errorMsg = null;
+        }
+      } catch (_) {}
+    }
+
+    if (!mounted) return;
+    setState(() {
+      if (fetchSuggestions) {
+        _suggestions = nextSuggestions;
+      }
+      _remoteResults = foundTracks;
+      _searchErrorMessage = foundTracks.isEmpty ? errorMsg : null;
+      _isSearchingRemote = false;
+    });
+
+    if (trimmed.length >= 3 && foundTracks.isNotEmpty) {
+      ref.read(libraryProvider.notifier).recordSearchQuery(trimmed);
+    }
   }
 
   Future<void> _applySuggestion(String suggestion) async {
@@ -92,25 +133,8 @@ class _UnifiedSearchScreenState extends ConsumerState<UnifiedSearchScreen> {
       offset: suggestion.length,
     );
     _focusNode.unfocus();
-    setState(() {
-      _suggestions = [];
-      _isSearchingRemote = true;
-    });
-    try {
-      final ytm = ref.read(youtubeMusicServiceProvider);
-      final results = await ytm.search(suggestion, limit: 25);
-      if (!mounted) return;
-      setState(() {
-        _remoteResults = results
-            .where((t) => t.source == TrackSource.youtube)
-            .toList();
-        _isSearchingRemote = false;
-      });
-      ref.read(libraryProvider.notifier).recordSearchQuery(suggestion);
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _isSearchingRemote = false);
-    }
+    setState(() => _suggestions = []);
+    await _performOnlineSearch(suggestion.trim(), fetchSuggestions: false);
   }
 
   List<YouTubeChannelInfo> _extractMatchingChannels(List<MusicTrack> tracks) {
@@ -140,8 +164,8 @@ class _UnifiedSearchScreenState extends ConsumerState<UnifiedSearchScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final playerState = ref.watch(meloPlayerProvider);
-    final playerCtrl = ref.read(meloPlayerProvider.notifier);
+    final playerState = ref.watch(qtPlayerProvider);
+    final playerCtrl = ref.read(qtPlayerProvider.notifier);
     final libState = ref.watch(libraryProvider);
     final libCtrl = ref.read(libraryProvider.notifier);
     final trendingTracks = (ref.watch(youtubeTrendingProvider).valueOrNull ??
@@ -150,9 +174,29 @@ class _UnifiedSearchScreenState extends ConsumerState<UnifiedSearchScreen> {
         .toList();
 
     final query = _searchController.text.trim();
+    final queryLower = query.toLowerCase();
+    final localMatches = query.isEmpty
+        ? libState.localDeviceTracks
+        : libState.localDeviceTracks
+            .where(
+              (t) =>
+                  t.title.toLowerCase().contains(queryLower) ||
+                  t.artist.toLowerCase().contains(queryLower) ||
+                  t.album.toLowerCase().contains(queryLower),
+            )
+            .toList();
+
     final ytPool = query.isEmpty ? trendingTracks : _remoteResults;
     final channels = _extractMatchingChannels(ytPool);
-    final visibleTracks = ytPool;
+    final List<MusicTrack> visibleTracks = switch (_selectedTab) {
+      'Local' => localMatches,
+      'YouTube' => ytPool,
+      _ => <MusicTrack>[
+          if (query.isNotEmpty) ...localMatches,
+          ...ytPool,
+          if (query.isEmpty) ...localMatches,
+        ],
+    };
 
     return Scaffold(
       backgroundColor: const Color(0xFF08080A),
@@ -472,6 +516,68 @@ class _UnifiedSearchScreenState extends ConsumerState<UnifiedSearchScreen> {
             ),
 
             const SizedBox(height: 12),
+
+            if (_searchErrorMessage != null &&
+                _selectedTab != 'Local' &&
+                query.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1F1215),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: const Color(0xFFFF2D3B).withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.wifi_off_rounded,
+                        size: 17,
+                        color: Color(0xFFFF2D3B),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          _searchErrorMessage!,
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 12,
+                            color: Colors.white.withValues(alpha: 0.88),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      PressBounce(
+                        onTap: () => _performOnlineSearch(
+                          query,
+                          fetchSuggestions: false,
+                        ),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 11,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            'Retry',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: const Color(0xFF08080A),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
 
             if (query.isEmpty && _selectedTab != 'Channels')
               Padding(

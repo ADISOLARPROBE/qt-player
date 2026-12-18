@@ -6,7 +6,7 @@ class PlatformBridge {
   PlatformBridge._();
 
   static const MethodChannel _channel =
-      MethodChannel('in.melo.melo_music_player/platform');
+      MethodChannel('in.qt.qt_music_player/platform');
 
   /// Opens the Android gallery / photo picker and returns the saved local image path,
   /// or `null` if cancelled or unsupported.

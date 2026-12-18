@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -9,6 +10,7 @@ import '../../core/theme/artwork_palette.dart';
 import '../addons/addon_resolver.dart';
 import '../discord/discord_rpc_service.dart';
 import '../models/music_track.dart';
+import '../youtube/youtube_audio_service.dart';
 import '../youtube/youtube_music_service.dart';
 import 'equalizer_manager.dart';
 import 'local_library_service.dart';
@@ -67,7 +69,7 @@ enum AudioQualityTier {
       );
 }
 
-/// Complete immutable UI state for Melo's audio playback pipeline.
+/// Complete immutable UI state for QT Player's unified audio playback pipeline.
 @immutable
 class PlayerUiState {
   final MusicTrack? currentTrack;
@@ -75,6 +77,9 @@ class PlayerUiState {
   final List<MusicTrack> history;
   final bool isPlaying;
   final bool isBuffering;
+  final bool isResolvingStream;
+  final String? playbackError;
+  final bool enableAudioDiskCache;
   final Duration position;
   final Duration duration;
   final Duration bufferedPosition;
@@ -96,6 +101,9 @@ class PlayerUiState {
     this.history = const [],
     this.isPlaying = false,
     this.isBuffering = false,
+    this.isResolvingStream = false,
+    this.playbackError,
+    this.enableAudioDiskCache = false,
     this.hasPlaybackStarted = false,
     this.position = const Duration(seconds: 28),
     this.duration = const Duration(minutes: 2, seconds: 43),
@@ -117,6 +125,9 @@ class PlayerUiState {
     this.directSourceAddonEnabled = true,
     this.playbackVolume = 1.0,
   });
+
+  bool get isLoadingAudio => isResolvingStream || isBuffering;
+  bool get hasError => playbackError != null && playbackError!.isNotEmpty;
 
   /// Normalized progress (`0.0..1.0`) for seek bars and mini-players.
   double get progress {
@@ -150,6 +161,10 @@ class PlayerUiState {
     List<MusicTrack>? history,
     bool? isPlaying,
     bool? isBuffering,
+    bool? isResolvingStream,
+    String? playbackError,
+    bool clearPlaybackError = false,
+    bool? enableAudioDiskCache,
     Duration? position,
     Duration? duration,
     Duration? bufferedPosition,
@@ -172,6 +187,10 @@ class PlayerUiState {
       history: history ?? this.history,
       isPlaying: isPlaying ?? this.isPlaying,
       isBuffering: isBuffering ?? this.isBuffering,
+      isResolvingStream: isResolvingStream ?? this.isResolvingStream,
+      playbackError:
+          clearPlaybackError ? null : (playbackError ?? this.playbackError),
+      enableAudioDiskCache: enableAudioDiskCache ?? this.enableAudioDiskCache,
       hasPlaybackStarted: hasPlaybackStarted ?? this.hasPlaybackStarted,
       position: position ?? this.position,
       duration: duration ?? this.duration,
@@ -193,10 +212,11 @@ class PlayerUiState {
   }
 }
 
-/// Melo's primary audio playback controller backed by `just_audio` (`AudioPlayer`),
-/// Multi-Client InnerTube (`YouTubeMusicService`), Lossless Add-on Stream Upgrade (`AddonResolver`),
-/// persistent shuffle queue, and radial Sleep Timer with 10-second smooth volume fade-out.
-class MeloPlayerController extends StateNotifier<PlayerUiState> {
+/// Primary audio playback controller backed by `just_audio` (`AudioPlayer`),
+/// unified Local + YouTube (`YouTubeAudioService`) + Metadata-Matched routing,
+/// TTL stream caching with HTTP 403 auto-recovery, background next-track pre-resolution,
+/// persistent shuffle queue, and Sleep Timer with smooth volume fade-out.
+class QtPlayerController extends StateNotifier<PlayerUiState> {
   final Ref _ref;
   AudioPlayer? _audioPlayer;
 
@@ -211,7 +231,7 @@ class MeloPlayerController extends StateNotifier<PlayerUiState> {
   bool _sleepEndOfTrackArmed = false;
   bool _isDisposed = false;
 
-  MeloPlayerController(this._ref) : super(_createDefaultState()) {
+  QtPlayerController(this._ref) : super(_createDefaultState()) {
     _originalUnshuffledQueue = List<MusicTrack>.from(state.queue);
     _bindSystemNotificationHandler();
     _initAudioPlayer();
@@ -272,6 +292,10 @@ class MeloPlayerController extends StateNotifier<PlayerUiState> {
   StreamSubscription<PlaybackEvent>? _playbackEventSub;
   Future<void>? _audioSessionFuture;
   int _playRequestSeq = 0;
+  int _recoveredStreamRequestSeq = -1;
+  String? _prefetchedNextTrackKey;
+  String _lastResolvedStreamUrl = '';
+  Map<String, String> _lastResolvedHeaders = const {};
   bool _usingPipeline = false;
 
   void _initAudioPlayer() {
@@ -337,6 +361,7 @@ class MeloPlayerController extends StateNotifier<PlayerUiState> {
           state = state.copyWith(position: pos);
           if (pos.inSeconds != prevSec) {
             _syncSystemNotification();
+            _maybePrefetchNextTrack(pos);
           }
         }
       },
@@ -395,13 +420,65 @@ class MeloPlayerController extends StateNotifier<PlayerUiState> {
       (_) {},
       onError: (Object error, StackTrace _) {
         if (_isDisposed || !mounted) return;
-        if (_usingPipeline) {
-          final track = state.currentTrack;
-          if (track != null && state.isPlaying) {
-            unawaited(_recoverWithPlainPlayer(track));
-          }
-        }
+        final track = state.currentTrack;
+        if (track == null || !state.isPlaying) return;
+        unawaited(_handleMidPlaybackStreamError(track, error));
       },
+    );
+  }
+
+  Future<void> _handleMidPlaybackStreamError(
+    MusicTrack track,
+    Object error,
+  ) async {
+    final currentSeq = _playRequestSeq;
+    // 1. If DSP pipeline caused the error, fall back to a plain AudioPlayer first
+    if (_usingPipeline && _lastResolvedStreamUrl.isNotEmpty) {
+      final ok = await _recoverWithPlainPlayer(track);
+      if (ok) return;
+    }
+
+    // 2. Expired URL / HTTP 403 mid-queue recovery: invalidate TTL cache, re-resolve once, and retry
+    if (!track.isLocalTrack && _recoveredStreamRequestSeq != currentSeq) {
+      _recoveredStreamRequestSeq = currentSeq;
+      final vid = track.youtubeVideoId;
+      final ytAudio = _ref.read(youtubeAudioServiceProvider);
+      if (vid != null && vid.isNotEmpty) {
+        ytAudio.invalidateCache(vid);
+        state = state.copyWith(
+          isResolvingStream: true,
+          clearPlaybackError: true,
+        );
+        try {
+          final fresh = await ytAudio.resolveAudioStream(
+            vid,
+            forceRefresh: true,
+          );
+          if (_isDisposed || !mounted || currentSeq != _playRequestSeq) return;
+          _lastResolvedStreamUrl = fresh.streamUrl;
+          _lastResolvedHeaders = fresh.headers;
+          state = state.copyWith(
+            isResolvingStream: false,
+            activeStreamQuality: fresh.qualityInfo,
+          );
+          final player = _audioPlayer;
+          if (player != null) {
+            await _tryPlayOnPlayer(
+              player,
+              url: fresh.streamUrl,
+              headers: fresh.headers,
+              seekTo: state.position,
+              allowDiskCache: false,
+            );
+            return;
+          }
+        } catch (_) {}
+      }
+    }
+
+    if (_isDisposed || !mounted || currentSeq != _playRequestSeq) return;
+    _failCurrentTrackPlayback(
+      'Stream interrupted (${_friendlyPlaybackErrorMessage(error)}). Tap retry.',
     );
   }
 
@@ -425,21 +502,25 @@ class MeloPlayerController extends StateNotifier<PlayerUiState> {
     }
   }
 
-  Future<void> _recoverWithPlainPlayer(MusicTrack track) async {
+  Future<bool> _recoverWithPlainPlayer(MusicTrack track) async {
     final plain = _recreatePlainPlayer();
-    if (plain == null) return;
-    final url = track.streamUrl;
-    if (url.isEmpty) return;
+    if (plain == null) return false;
+    final url = _lastResolvedStreamUrl.isNotEmpty
+        ? _lastResolvedStreamUrl
+        : (track.isLocalTrack ? track.streamUrl : '');
+    if (url.isEmpty) return false;
     try {
-      await plain.setVolume(1.0);
-      final source = url.startsWith('/')
-          ? AudioSource.file(url)
-          : AudioSource.uri(Uri.parse(url));
-      await plain.setAudioSource(source, initialPosition: state.position);
-      if (state.isPlaying && !_isDisposed && mounted) {
-        unawaited(plain.play().catchError((_) {}));
-      }
-    } catch (_) {}
+      await _tryPlayOnPlayer(
+        plain,
+        url: url,
+        headers: _lastResolvedHeaders,
+        seekTo: state.position,
+        allowDiskCache: false,
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> _configureAudioSession() async {
@@ -450,15 +531,21 @@ class MeloPlayerController extends StateNotifier<PlayerUiState> {
   }
 
   /// Plays [track] immediately, optionally replacing the active queue with [newQueue].
-  /// Resolves high-bitrate / lossless add-on stream via `AddonResolver` first when enabled,
-  /// and seamlessly falls back to `YouTubeMusicService` at the exact millisecond position if needed.
+  /// Routes cleanly by [TrackSource]:
+  /// - [TrackSource.local]: plays local file path or `content://` URI directly.
+  /// - [TrackSource.matched]: matches metadata to a YouTube `videoId` via [YouTubeAudioService], then resolves audio stream.
+  /// - [TrackSource.youtube]: resolves audio stream URL just-in-time via [YouTubeAudioService] (with TTL cache & fallback).
   Future<void> playTrack(
     MusicTrack track, {
     List<MusicTrack>? newQueue,
     Duration startPosition = Duration.zero,
+    bool forceRefreshStream = false,
   }) async {
     if (_isDisposed || !mounted) return;
     final reqSeq = ++_playRequestSeq;
+    _prefetchedNextTrackKey = null;
+    _lastResolvedStreamUrl = '';
+    _lastResolvedHeaders = const {};
 
     final previousTrack = state.currentTrack;
     if (previousTrack != null && previousTrack.id != track.id) {
@@ -483,12 +570,16 @@ class MeloPlayerController extends StateNotifier<PlayerUiState> {
       _originalUnshuffledQueue = [track, ..._originalUnshuffledQueue];
     }
 
+    final needsOnlineResolution = !track.isLocalTrack;
+
     state = state.copyWith(
       currentTrack: track,
       queue: updatedQueue,
       history: updatedHistory,
       isPlaying: true,
       isBuffering: true,
+      isResolvingStream: needsOnlineResolution,
+      clearPlaybackError: true,
       hasPlaybackStarted: true,
       position: startPosition,
       duration: track.duration > Duration.zero
@@ -506,81 +597,325 @@ class MeloPlayerController extends StateNotifier<PlayerUiState> {
     } catch (_) {}
     if (_isDisposed || !mounted || reqSeq != _playRequestSeq) return;
 
-    bool isDirectlyPlayable(String url) =>
-        url.startsWith('http://') ||
-        url.startsWith('https://') ||
-        url.startsWith('file://') ||
-        url.startsWith('/');
+    // Headless / widget-test environment without native AudioPlayer channel:
+    // keep simulated state healthy without failing on blocked test HTTP sockets.
+    if (_audioPlayer == null) {
+      state = state.copyWith(
+        isBuffering: false,
+        isResolvingStream: false,
+      );
+      return;
+    }
 
-    // Resolve stream URL (Lossless Add-on upgrade if configured -> YouTube InnerTube cascade -> track.streamUrl fallback)
-    String resolvedUrl =
-        isDirectlyPlayable(track.streamUrl) ? track.streamUrl : '';
+    bool isDirectlyPlayableLocal(String url) =>
+        url.startsWith('file://') ||
+        url.startsWith('content://') ||
+        url.startsWith('/') ||
+        RegExp(r'^[a-zA-Z]:[\\/]').hasMatch(url);
+
+    bool isDirectlyPlayableHttp(String url) =>
+        url.startsWith('http://') || url.startsWith('https://');
+
+    // ---- Path A: Local Track (direct file / content URI playback, completely unchanged) ----
+    if (track.source == TrackSource.local) {
+      final localPath = track.streamUrl.trim();
+      if (localPath.isEmpty ||
+          (!isDirectlyPlayableLocal(localPath) &&
+              !isDirectlyPlayableHttp(localPath))) {
+        _failCurrentTrackPlayback('Local audio file could not be found.');
+        return;
+      }
+      _lastResolvedStreamUrl = localPath;
+      _lastResolvedHeaders = const {};
+      state = state.copyWith(
+        isBuffering: false,
+        isResolvingStream: false,
+      );
+      await _loadUrlIntoPlayer(
+        localPath,
+        headers: const {},
+        seekTo: startPosition,
+        fallbackTrack: track,
+        requestSeq: reqSeq,
+      );
+      return;
+    }
+
+    // ---- Path B & C: Matched Track or YouTube Track ----
+    MusicTrack effectiveTrack = track;
+    String? targetVideoId = track.youtubeVideoId;
+    final ytAudio = _ref.read(youtubeAudioServiceProvider);
+    Object? lastResolveError;
+
+    // Step B1: If TrackSource.matched has no videoId yet, match metadata -> best YouTube videoId
+    if (track.source == TrackSource.matched &&
+        (targetVideoId == null || targetVideoId.isEmpty)) {
+      try {
+        final matchedVid = await ytAudio.matchTrack(
+          title: track.title,
+          artist: track.artist,
+          expectedDuration: track.duration > Duration.zero ? track.duration : null,
+        );
+        if (_isDisposed || !mounted || reqSeq != _playRequestSeq) return;
+        targetVideoId = matchedVid;
+        effectiveTrack = track.copyWith(
+          matchedVideoId: matchedVid,
+          coverUrl: track.coverUrl.isNotEmpty
+              ? track.coverUrl
+              : 'https://i.ytimg.com/vi/$matchedVid/hqdefault.jpg',
+        );
+        // Cache matchedVideoId on the in-memory queue item (never an expiring stream URL)
+        final nextQueue = state.queue
+            .map((t) => t.id == track.id ? effectiveTrack : t)
+            .toList();
+        state = state.copyWith(
+          currentTrack: effectiveTrack,
+          queue: nextQueue,
+        );
+      } catch (err) {
+        lastResolveError = err;
+      }
+    }
+
+    if (_isDisposed || !mounted || reqSeq != _playRequestSeq) return;
+
+    String resolvedUrl = '';
     Map<String, String> headers = const {};
-    StreamQualityInfo qualityInfo = track.qualityInfo;
+    StreamQualityInfo qualityInfo = effectiveTrack.qualityInfo;
+    String? resolvedContainer;
     String? resolvedClientName;
 
+    // Optional lossless add-on upgrade if explicitly configured
     try {
       final addonResolver = _ref.read(addonResolverProvider);
       if (state.directSourceAddonEnabled &&
-          track.source != TrackSource.local &&
           addonResolver.enabledAddons.isNotEmpty) {
         final addonStream = await addonResolver.resolveStreamWithFallback(
-          track,
+          effectiveTrack,
           currentPositionMs: startPosition.inMilliseconds,
           preferLossless: state.wifiQuality.isLossless,
         );
         if (addonStream.url.isNotEmpty &&
-            isDirectlyPlayable(addonStream.url)) {
+            isDirectlyPlayableHttp(addonStream.url)) {
           resolvedUrl = addonStream.url;
           headers = addonStream.headers;
           qualityInfo = addonStream.qualityInfo;
         }
       }
-    } catch (_) {
-      // Fallback to YouTube Music InnerTube cascade below
-    }
+    } catch (_) {}
 
     if (_isDisposed || !mounted || reqSeq != _playRequestSeq) return;
 
-    if (resolvedUrl.isEmpty ||
-        !isDirectlyPlayable(resolvedUrl) ||
-        track.source == TrackSource.youtube) {
+    // Primary YouTube stream resolution via YouTubeAudioService (youtube_explode_dart + TTL cache)
+    if (resolvedUrl.isEmpty &&
+        targetVideoId != null &&
+        targetVideoId.isNotEmpty) {
       try {
-        final ytmService = _ref.read(youtubeMusicServiceProvider);
-        final ytmStream = await ytmService.resolveStream(track.id);
-        if (ytmStream.url.isNotEmpty && isDirectlyPlayable(ytmStream.url)) {
-          resolvedUrl = ytmStream.url;
-          headers = ytmStream.headers;
-          qualityInfo = ytmStream.qualityInfo;
-          resolvedClientName = ytmStream.clientName;
+        final ytStream = await ytAudio.resolveAudioStream(
+          targetVideoId,
+          forceRefresh: forceRefreshStream,
+        );
+        if (isDirectlyPlayableHttp(ytStream.streamUrl)) {
+          resolvedUrl = ytStream.streamUrl;
+          headers = ytStream.headers;
+          qualityInfo = ytStream.qualityInfo;
+          resolvedContainer = ytStream.container;
         }
-      } catch (_) {
-        resolvedUrl =
-            isDirectlyPlayable(track.streamUrl) ? track.streamUrl : '';
+      } catch (err) {
+        lastResolveError = err;
       }
     }
 
     if (_isDisposed || !mounted || reqSeq != _playRequestSeq) return;
 
+    // Secondary fallback via InnerTube multi-client resolver if primary extraction fails
+    if (resolvedUrl.isEmpty &&
+        targetVideoId != null &&
+        targetVideoId.isNotEmpty) {
+      try {
+        final ytmService = _ref.read(youtubeMusicServiceProvider);
+        final ytmStream = await ytmService.resolveStream(targetVideoId);
+        if (ytmStream.url.isNotEmpty && isDirectlyPlayableHttp(ytmStream.url)) {
+          resolvedUrl = ytmStream.url;
+          headers = ytmStream.headers;
+          qualityInfo = ytmStream.qualityInfo;
+          resolvedClientName = ytmStream.clientName;
+        }
+      } catch (err) {
+        lastResolveError ??= err;
+      }
+    }
+
+    // Final fallback for direct demo MP3 streams (`TrackSource.addon` with static HTTP demo URL)
+    if (resolvedUrl.isEmpty &&
+        !MusicTrack.isEphemeralStreamUrl(effectiveTrack.streamUrl) &&
+        isDirectlyPlayableHttp(effectiveTrack.streamUrl)) {
+      resolvedUrl = effectiveTrack.streamUrl;
+    }
+
+    if (_isDisposed || !mounted || reqSeq != _playRequestSeq) return;
+
+    if (resolvedUrl.isEmpty) {
+      _failCurrentTrackPlayback(
+        _friendlyPlaybackErrorMessage(lastResolveError),
+      );
+      return;
+    }
+
+    _lastResolvedStreamUrl = resolvedUrl;
+    _lastResolvedHeaders = headers;
+
+    // IMPORTANT: Keep currentTrack.streamUrl as its permanent logical locator (`persistedStreamLocator`)
+    // so ephemeral signed YouTube URLs are never written to Hive or cloud sync.
     state = state.copyWith(
+      isResolvingStream: false,
       isBuffering: false,
+      clearPlaybackError: true,
       activeStreamQuality: qualityInfo,
-      currentTrack: track.copyWith(
-        streamUrl: resolvedUrl.isNotEmpty ? resolvedUrl : track.streamUrl,
+      currentTrack: effectiveTrack.copyWith(
+        streamUrl: effectiveTrack.persistedStreamLocator,
         qualityInfo: qualityInfo,
       ),
     );
 
-    if (resolvedUrl.isNotEmpty) {
-      await _loadUrlIntoPlayer(
-        resolvedUrl,
-        headers: headers,
-        seekTo: startPosition,
-        fallbackTrack: track,
-        initialClientName: resolvedClientName,
-        requestSeq: reqSeq,
+    await _loadUrlIntoPlayer(
+      resolvedUrl,
+      headers: headers,
+      seekTo: startPosition,
+      fallbackTrack: effectiveTrack,
+      initialContainer: resolvedContainer,
+      initialClientName: resolvedClientName,
+      requestSeq: reqSeq,
+    );
+  }
+
+  /// Retries resolving and playing the current track (invalidating any stale cached URL).
+  Future<void> retryCurrentTrack() async {
+    final track = state.currentTrack;
+    if (track == null) return;
+    final vid = track.youtubeVideoId;
+    if (vid != null && vid.isNotEmpty) {
+      _ref.read(youtubeAudioServiceProvider).invalidateCache(vid);
+    }
+    await playTrack(
+      track,
+      startPosition: state.position,
+      forceRefreshStream: true,
+    );
+  }
+
+  /// Clears any visible playback error banner.
+  void dismissPlaybackError() {
+    if (state.playbackError != null) {
+      state = state.copyWith(clearPlaybackError: true);
+    }
+  }
+
+  /// Toggles optional `just_audio` disk stream caching (`LockCachingAudioSource`).
+  void setAudioDiskCacheEnabled(bool enabled) {
+    state = state.copyWith(enableAudioDiskCache: enabled);
+  }
+
+  void _failCurrentTrackPlayback(String message) {
+    _simulatedProgressTimer?.cancel();
+    try {
+      _audioPlayer?.pause();
+    } catch (_) {}
+    state = state.copyWith(
+      isPlaying: false,
+      isBuffering: false,
+      isResolvingStream: false,
+      playbackError: message,
+    );
+    _notifyCollaborators(state.currentTrack, isPlaying: false);
+  }
+
+  String _friendlyPlaybackErrorMessage(Object? error) {
+    if (error is YouTubeAudioException) {
+      return error.message;
+    }
+    if (error is SocketException || error is TimeoutException) {
+      return 'No internet connection. Check your network and tap retry.';
+    }
+    return 'Unable to play this track right now. Tap retry or skip to next.';
+  }
+
+  /// Pre-resolves the next YouTube/Matched track's manifest silently near the end of the active song.
+  void _maybePrefetchNextTrack(Duration currentPos) {
+    final total = state.duration;
+    if (total <= const Duration(seconds: 20)) return;
+    final remaining = total - currentPos;
+    final nearEnd = remaining <= const Duration(seconds: 25) ||
+        currentPos.inMilliseconds >= (total.inMilliseconds * 0.78);
+    if (!nearEnd) return;
+
+    final queue = state.queue;
+    if (queue.length < 2) return;
+    final currentId = state.currentTrack?.id;
+    final idx =
+        currentId == null ? -1 : queue.indexWhere((t) => t.id == currentId);
+    if (idx < 0) return;
+
+    MusicTrack? nextTrack;
+    if (idx + 1 < queue.length) {
+      nextTrack = queue[idx + 1];
+    } else if (state.repeatMode == RepeatModeState.all) {
+      nextTrack = queue.first;
+    }
+    if (nextTrack == null || nextTrack.isLocalTrack) return;
+    if (_prefetchedNextTrackKey == nextTrack.id) return;
+    _prefetchedNextTrackKey = nextTrack.id;
+
+    final targetTrack = nextTrack;
+    unawaited(() async {
+      try {
+        final ytAudio = _ref.read(youtubeAudioServiceProvider);
+        String? vid = targetTrack.youtubeVideoId;
+        if (targetTrack.isMatchedTrack && (vid == null || vid.isEmpty)) {
+          vid = await ytAudio.matchTrack(
+            title: targetTrack.title,
+            artist: targetTrack.artist,
+            expectedDuration: targetTrack.duration > Duration.zero
+                ? targetTrack.duration
+                : null,
+          );
+        }
+        if (vid != null && vid.isNotEmpty && !_isDisposed && mounted) {
+          await ytAudio.resolveAudioStream(vid);
+        }
+      } catch (_) {
+        // Silent background optimization: never disturb current playback
+      }
+    }());
+  }
+
+  AudioSource _buildAudioSource(
+    String url, {
+    required Map<String, String> headers,
+    required bool allowDiskCache,
+  }) {
+    if (url.startsWith('/') || RegExp(r'^[a-zA-Z]:[\\/]').hasMatch(url)) {
+      return AudioSource.file(url);
+    }
+    if (url.startsWith('file://')) {
+      return AudioSource.uri(Uri.parse(url));
+    }
+    final uri = Uri.parse(url);
+    if (allowDiskCache &&
+        state.enableAudioDiskCache &&
+        !kIsWeb &&
+        (Platform.isAndroid || Platform.isIOS || Platform.isMacOS) &&
+        (uri.scheme == 'http' || uri.scheme == 'https')) {
+      // ignore: experimental_member_use
+      return LockCachingAudioSource(
+        uri,
+        headers: headers.isEmpty ? null : headers,
       );
     }
+    return AudioSource.uri(
+      uri,
+      headers: headers.isEmpty ? null : headers,
+    );
   }
 
   Future<bool> _tryPlayOnPlayer(
@@ -588,14 +923,14 @@ class MeloPlayerController extends StateNotifier<PlayerUiState> {
     required String url,
     required Map<String, String> headers,
     required Duration seekTo,
+    bool allowDiskCache = true,
   }) async {
     await player.setVolume(1.0);
-    final audioSource = url.startsWith('/')
-        ? AudioSource.file(url)
-        : AudioSource.uri(
-            Uri.parse(url),
-            headers: headers.isEmpty ? null : headers,
-          );
+    final audioSource = _buildAudioSource(
+      url,
+      headers: headers,
+      allowDiskCache: allowDiskCache,
+    );
     await player.setAudioSource(
       audioSource,
       initialPosition: seekTo,
@@ -611,6 +946,7 @@ class MeloPlayerController extends StateNotifier<PlayerUiState> {
     Map<String, String> headers = const {},
     Duration seekTo = Duration.zero,
     required MusicTrack fallbackTrack,
+    String? initialContainer,
     String? initialClientName,
     int? requestSeq,
   }) async {
@@ -635,18 +971,17 @@ class MeloPlayerController extends StateNotifier<PlayerUiState> {
       return;
     }
 
-    // Attempt 2: headerless URI (some ExoPlayer/Android builds reject custom UA headers)
-    if (headers.isNotEmpty) {
-      try {
-        await _tryPlayOnPlayer(
-          player,
-          url: url,
-          headers: const {},
-          seekTo: seekTo,
-        );
-        return;
-      } catch (_) {}
-    }
+    // Attempt 2: direct uncached & headerless URI (bypasses LockCachingAudioSource or strict custom UA rejection)
+    try {
+      await _tryPlayOnPlayer(
+        player,
+        url: url,
+        headers: const {},
+        seekTo: seekTo,
+        allowDiskCache: false,
+      );
+      return;
+    } catch (_) {}
 
     // Attempt 3: if AudioPipeline/DSP effects failed on this device, recreate plain AudioPlayer
     if (_usingPipeline) {
@@ -659,6 +994,7 @@ class MeloPlayerController extends StateNotifier<PlayerUiState> {
             url: url,
             headers: headers,
             seekTo: seekTo,
+            allowDiskCache: false,
           );
           return;
         } catch (_) {
@@ -668,6 +1004,7 @@ class MeloPlayerController extends StateNotifier<PlayerUiState> {
               url: url,
               headers: const {},
               seekTo: seekTo,
+              allowDiskCache: false,
             );
             return;
           } catch (_) {}
@@ -675,36 +1012,84 @@ class MeloPlayerController extends StateNotifier<PlayerUiState> {
       }
     }
 
-    // Attempt 4: cascade to remaining YouTube InnerTube clients (excluding failed clients)
+    // Attempt 4: Expired URL / HTTP 403 / Codec container fallback via YouTubeAudioService
+    final vid = fallbackTrack.youtubeVideoId;
+    if (vid != null && vid.isNotEmpty) {
+      final ytAudio = _ref.read(youtubeAudioServiceProvider);
+      ytAudio.invalidateCache(vid);
+      try {
+        final retryStream = await ytAudio.resolveAudioStream(
+          vid,
+          forceRefresh: true,
+          excludedContainers: {
+            if (initialContainer != null && initialContainer.isNotEmpty)
+              initialContainer,
+          },
+        );
+        if (_isDisposed ||
+            !mounted ||
+            (requestSeq != null && requestSeq != _playRequestSeq)) {
+          return;
+        }
+        if (retryStream.streamUrl.isNotEmpty && retryStream.streamUrl != url) {
+          _lastResolvedStreamUrl = retryStream.streamUrl;
+          _lastResolvedHeaders = retryStream.headers;
+          await _tryPlayOnPlayer(
+            player,
+            url: retryStream.streamUrl,
+            headers: retryStream.headers,
+            seekTo: state.position,
+            allowDiskCache: false,
+          );
+          return;
+        }
+      } catch (_) {}
+    }
+
+    // Attempt 5: cascade to remaining InnerTube clients (excluding failed clients)
     final failedClients = <String>{
       if (initialClientName != null && initialClientName.isNotEmpty)
         initialClientName,
     };
     final ytmService = _ref.read(youtubeMusicServiceProvider);
-    for (var attempt = 0; attempt < 3; attempt++) {
-      if (_isDisposed ||
-          !mounted ||
-          (requestSeq != null && requestSeq != _playRequestSeq)) {
-        return;
-      }
-      try {
-        final nextStream = await ytmService.resolveStream(
-          fallbackTrack.id,
-          excludedClients: failedClients,
-        );
-        failedClients.add(nextStream.clientName);
-        if (nextStream.url.isEmpty || nextStream.url == url) continue;
-        await _tryPlayOnPlayer(
-          player,
-          url: nextStream.url,
-          headers: nextStream.headers,
-          seekTo: state.position,
-        );
-        return;
-      } catch (_) {
-        continue;
+    if (vid != null && vid.isNotEmpty) {
+      for (var attempt = 0; attempt < 2; attempt++) {
+        if (_isDisposed ||
+            !mounted ||
+            (requestSeq != null && requestSeq != _playRequestSeq)) {
+          return;
+        }
+        try {
+          final nextStream = await ytmService.resolveStream(
+            vid,
+            excludedClients: failedClients,
+          );
+          failedClients.add(nextStream.clientName);
+          if (nextStream.url.isEmpty || nextStream.url == url) continue;
+          _lastResolvedStreamUrl = nextStream.url;
+          _lastResolvedHeaders = nextStream.headers;
+          await _tryPlayOnPlayer(
+            player,
+            url: nextStream.url,
+            headers: nextStream.headers,
+            seekTo: state.position,
+            allowDiskCache: false,
+          );
+          return;
+        } catch (_) {
+          continue;
+        }
       }
     }
+
+    if (_isDisposed ||
+        !mounted ||
+        (requestSeq != null && requestSeq != _playRequestSeq)) {
+      return;
+    }
+    _failCurrentTrackPlayback(
+      'Stream failed or expired for "${fallbackTrack.title}". Tap retry or skip.',
+    );
   }
 
   void _startSimulatedProgressFallback() {
@@ -773,12 +1158,17 @@ class MeloPlayerController extends StateNotifier<PlayerUiState> {
     _syncSystemNotification();
   }
 
-  /// Toggles play and pause state.
+  /// Toggles play and pause state (or retries stream resolution if in an error state).
   Future<void> togglePlayPause() async {
     if (_isDisposed || !mounted) return;
 
     if (state.currentTrack == null && MusicTrack.demoTracks.isNotEmpty) {
       await playTrack(MusicTrack.demoTracks.first);
+      return;
+    }
+
+    if (!state.isPlaying && state.hasError) {
+      await retryCurrentTrack();
       return;
     }
 
@@ -880,7 +1270,7 @@ class MeloPlayerController extends StateNotifier<PlayerUiState> {
     await playTrack(queue[prevIndex]);
   }
 
-  /// Toggles Melo-style persistent queue shuffle, keeping the current track anchored at index 0
+  /// Toggles persistent queue shuffle, keeping the current track anchored at index 0
   /// when shuffling, and restoring the original order when unshuffling.
   void toggleShuffle() {
     final nextShuffle = !state.isShuffleEnabled;
@@ -1156,8 +1546,8 @@ class MeloPlayerController extends StateNotifier<PlayerUiState> {
   }
 }
 
-/// Global Riverpod provider for Melo's audio playback controller and UI state.
-final meloPlayerProvider =
-    StateNotifierProvider<MeloPlayerController, PlayerUiState>((ref) {
-  return MeloPlayerController(ref);
+/// Global Riverpod provider for QT Player's audio playback controller and UI state.
+final qtPlayerProvider =
+    StateNotifierProvider<QtPlayerController, PlayerUiState>((ref) {
+  return QtPlayerController(ref);
 });

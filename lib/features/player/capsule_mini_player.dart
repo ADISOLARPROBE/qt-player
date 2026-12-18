@@ -5,7 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/widgets/press_bounce.dart';
 import '../../data/playback/local_library_service.dart';
-import '../../data/playback/melo_audio_handler.dart';
+import '../../data/playback/qt_audio_handler.dart';
 import 'now_playing_screen.dart';
 
 /// Consistent dark monochrome mini-player bar docked cleanly above the bottom navigation bar.
@@ -55,13 +55,20 @@ class CapsuleMiniPlayer extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final track = ref.watch(meloPlayerProvider.select((s) => s.currentTrack));
-    final isPlaying = ref.watch(meloPlayerProvider.select((s) => s.isPlaying));
+    final track = ref.watch(qtPlayerProvider.select((s) => s.currentTrack));
+    final isPlaying = ref.watch(qtPlayerProvider.select((s) => s.isPlaying));
     final isBuffering =
-        ref.watch(meloPlayerProvider.select((s) => s.isBuffering));
-    final playerCtrl = ref.read(meloPlayerProvider.notifier);
+        ref.watch(qtPlayerProvider.select((s) => s.isBuffering));
+    final isResolving =
+        ref.watch(qtPlayerProvider.select((s) => s.isResolvingStream));
+    final playbackError =
+        ref.watch(qtPlayerProvider.select((s) => s.playbackError));
+    final playerCtrl = ref.read(qtPlayerProvider.notifier);
 
     if (track == null) return const SizedBox.shrink();
+
+    final isLoading = isResolving || isBuffering;
+    final hasError = playbackError != null && playbackError.isNotEmpty;
 
     final isLiked = ref.watch(
       libraryProvider.select((s) => s.isTrackLiked(track.id)),
@@ -131,14 +138,20 @@ class CapsuleMiniPlayer extends ConsumerWidget {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              track.channelName,
+                              hasError
+                                  ? 'Stream error • Tap retry'
+                                  : isResolving
+                                      ? 'Resolving stream...'
+                                      : track.channelName,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: GoogleFonts.plusJakartaSans(
                                 fontSize: 11.5,
                                 height: 1.15,
                                 fontWeight: FontWeight.w500,
-                                color: const Color(0xFF828490),
+                                color: hasError
+                                    ? const Color(0xFFFF6B6B)
+                                    : const Color(0xFF828490),
                               ),
                             ),
                           ],
@@ -162,10 +175,12 @@ class CapsuleMiniPlayer extends ConsumerWidget {
                         ),
                       ),
                       PressBounce(
-                        onTap: playerCtrl.togglePlayPause,
+                        onTap: hasError
+                            ? playerCtrl.retryCurrentTrack
+                            : playerCtrl.togglePlayPause,
                         child: Padding(
                           padding: const EdgeInsets.all(6),
-                          child: isBuffering
+                          child: isLoading
                               ? const SizedBox(
                                   width: 18,
                                   height: 18,
@@ -175,11 +190,15 @@ class CapsuleMiniPlayer extends ConsumerWidget {
                                   ),
                                 )
                               : Icon(
-                                  isPlaying
-                                      ? Icons.pause_rounded
-                                      : Icons.play_arrow_rounded,
+                                  hasError
+                                      ? Icons.refresh_rounded
+                                      : isPlaying
+                                          ? Icons.pause_rounded
+                                          : Icons.play_arrow_rounded,
                                   size: 24,
-                                  color: Colors.white,
+                                  color: hasError
+                                      ? const Color(0xFFFF2D3B)
+                                      : Colors.white,
                                 ),
                         ),
                       ),
@@ -218,7 +237,7 @@ class _MiniPlayerProgressBar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final progress = ref.watch(
-      meloPlayerProvider.select((s) {
+      qtPlayerProvider.select((s) {
         final durMs = s.duration.inMilliseconds > 0
             ? s.duration.inMilliseconds
             : (s.currentTrack?.duration.inMilliseconds ?? 0);

@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../playback/local_library_service.dart';
-import '../playback/melo_audio_handler.dart';
+import '../playback/qt_audio_handler.dart';
 import 'auth_api_client.dart';
 import 'auth_repository.dart';
 import 'auth_user.dart';
@@ -409,7 +409,7 @@ class AuthController extends StateNotifier<AuthState> {
 
   Future<void> logout() async {
     try {
-      await _ref.read(meloPlayerProvider.notifier).pause();
+      await _ref.read(qtPlayerProvider.notifier).pause();
     } catch (_) {}
     await _repository.logout();
     if (!mounted) return;
@@ -424,7 +424,7 @@ class AuthController extends StateNotifier<AuthState> {
   void _handleExpiredSession() {
     if (!mounted) return;
     try {
-      unawaited(_ref.read(meloPlayerProvider.notifier).pause());
+      unawaited(_ref.read(qtPlayerProvider.notifier).pause());
     } catch (_) {}
     _ref.read(libraryProvider.notifier).signOutToWelcome();
     state = state.copyWith(

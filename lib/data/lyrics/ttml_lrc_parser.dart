@@ -1,6 +1,6 @@
 import '../models/lyrics_model.dart';
 
-/// Ported from Melo's `TtmlLyricsParser.kt` & `LyricsUtils.kt`.
+/// Ported from Qt's `TtmlLyricsParser.kt` & `LyricsUtils.kt`.
 /// Parses Apple-style TTML word timings (`<span begin="..." end="...">`),
 /// enhanced LRC word tags (`<00:12.34>`), KuGou word-offset tags (`[12000,3400]<0,300,0>word`),
 /// and standard LRC lines (`[00:12.34]`) into `SyncedLyrics` (`LyricLine` + `List<LyricWord>`).
@@ -222,7 +222,7 @@ class TtmlLrcParser {
   }
 
   /// Converts TTML XML to enhanced LRC string with `[mm:ss.xx]<mm:ss.xx>word` tags,
-  /// matching Melo's `TtmlLyricsParser.parseToEnhancedLrc`.
+  /// matching Qt's `TtmlLyricsParser.parseToEnhancedLrc`.
   static String? parseToEnhancedLrc(String ttmlText) {
     final parsed = parseTtml(trackId: 'temp', ttmlText: ttmlText);
     if (parsed.lines.isEmpty) return null;

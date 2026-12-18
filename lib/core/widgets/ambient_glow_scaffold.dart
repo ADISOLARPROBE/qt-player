@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../theme/app_colors.dart';
 import '../theme/artwork_palette.dart';
-import '../theme/melo_glass.dart';
+import '../theme/qt_glass.dart';
 
 /// Ambient background canvas rendering `#0D0C14` obsidian (or AMOLED pure black)
 /// with the top-left pink/purple radial spotlight (`#F869D5` -> `#6B2CF5`) or
@@ -31,7 +31,7 @@ class AmbientGlowScaffold extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final surfaceOpts = ref.watch(meloSurfaceProvider);
+    final surfaceOpts = ref.watch(qtSurfaceProvider);
     final ArtworkPalette activePalette =
         artworkPalette ??
         ref.watch<ArtworkPalette>(artworkPaletteProvider);

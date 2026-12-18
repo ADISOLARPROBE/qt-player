@@ -1,4 +1,4 @@
-package `in`.melo.melo_music_player
+package `in`.qt.qt_music_player
 
 import android.app.Activity
 import android.content.Intent
@@ -20,7 +20,7 @@ import kotlin.math.roundToInt
 
 class MainActivity : AudioServiceActivity() {
     companion object {
-        private const val CHANNEL = "in.melo.melo_music_player/platform"
+        private const val CHANNEL = "in.qt.qt_music_player/platform"
         private const val REQ_PICK_IMAGE = 7401
     }
 

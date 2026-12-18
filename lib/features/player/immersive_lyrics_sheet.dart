@@ -13,7 +13,7 @@ import '../../core/widgets/press_bounce.dart';
 import '../../data/lyrics/lyrics_providers.dart';
 import '../../data/models/lyrics_model.dart';
 import '../../data/models/music_track.dart';
-import '../../data/playback/melo_audio_handler.dart';
+import '../../data/playback/qt_audio_handler.dart';
 import '../library/add_to_playlist_sheet.dart';
 
 /// Clean Minimal Lyrics Page inspired by Reference Image 1 (rightmost phone):
@@ -70,7 +70,7 @@ class _ImmersiveLyricsSheetState extends ConsumerState<ImmersiveLyricsSheet> {
 
   Future<void> _loadLyricsForCurrentTrack({bool forceRefresh = false}) async {
     if (!mounted) return;
-    final playerState = ref.read(meloPlayerProvider);
+    final playerState = ref.read(qtPlayerProvider);
     final activeTrack = widget.track ?? playerState.currentTrack;
     if (activeTrack == null) return;
 
@@ -156,8 +156,8 @@ class _ImmersiveLyricsSheetState extends ConsumerState<ImmersiveLyricsSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final playerState = ref.watch(meloPlayerProvider);
-    final playerCtrl = ref.read(meloPlayerProvider.notifier);
+    final playerState = ref.watch(qtPlayerProvider);
+    final playerCtrl = ref.read(qtPlayerProvider.notifier);
     final palette = ref.watch(artworkPaletteProvider);
 
     final track = widget.track ?? playerState.currentTrack;

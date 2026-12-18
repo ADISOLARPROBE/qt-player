@@ -8,7 +8,7 @@ import '../models/lyrics_model.dart';
 import '../models/music_track.dart';
 import 'ttml_lrc_parser.dart';
 
-/// Ported from Melo's `LyricsProviders.kt` & `LyricsRepository.kt`.
+/// Ported from Qt's `LyricsProviders.kt` & `LyricsRepository.kt`.
 /// All 6 third-party lyrics providers in priority order:
 /// 1. `lrcRed` (`https://lrc.red/search.json` -> ISRC -> `https://lrc.red/s/{isrc}.ttml`)
 /// 2. `betterLyrics` (`https://lyrics-api.boidu.dev/getLyrics`)
@@ -78,7 +78,7 @@ enum LyricsProviderType {
 
 typedef LyricsProvider = LyricsProviderType;
 
-/// Query parameters passed to each lyrics provider (`LyricsQuery` in Melo).
+/// Query parameters passed to each lyrics provider (`LyricsQuery` in Qt).
 class LyricsQuery {
   const LyricsQuery({
     required this.title,
@@ -108,7 +108,7 @@ class _LrcRedCandidate {
   final double seconds;
 }
 
-/// Ported from Melo's `LyricsProviders.kt` & `LyricsRepository.kt`.
+/// Ported from Qt's `LyricsProviders.kt` & `LyricsRepository.kt`.
 /// Queries all 6 providers in priority order (`lrcRed` -> `betterLyrics` ->
 /// `lyricsPlus` -> `unison` -> `lrclib` -> `kuGou`), caches results in memory,
 /// and provides rich built-in word-by-word timed lyrics for `"Starlit Reverie"`
@@ -331,7 +331,7 @@ class LyricsRepository {
 
   Future<SyncedLyrics> find(MusicTrack track) => getLyrics(track);
 
-  /// Queries a single [LyricsProviderType] using Melo's exact endpoint contract.
+  /// Queries a single [LyricsProviderType] using Qt's exact endpoint contract.
   Future<String?> fetchFromProvider(
     LyricsProviderType provider,
     LyricsQuery query,
@@ -653,7 +653,7 @@ class LyricsRepository {
     }
   }
 
-  // ---- LyricsMatching helpers ported from Melo ----
+  // ---- LyricsMatching helpers ported from Qt ----
 
   static final RegExp _isrcRegex = RegExp(r'^[A-Z]{2}[A-Z0-9]{3}\d{7}$');
   static final RegExp _bracketsRegex = RegExp(r'[(\[（][^)\]）]*[)\]）]');

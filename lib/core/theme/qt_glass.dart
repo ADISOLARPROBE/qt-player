@@ -4,18 +4,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'app_colors.dart';
 import 'artwork_palette.dart';
 
-/// Ported from `aarush-io/melo` (`GlassBox.kt`): surface rendering style.
-enum MeloSurfaceStyle {
+/// Ported from `aarush-io/qt` (`GlassBox.kt`): surface rendering style.
+enum QtSurfaceStyle {
   glass('Glass'),
   frost('Frost'),
   solid('Solid');
 
   final String label;
-  const MeloSurfaceStyle(this.label);
+  const QtSurfaceStyle(this.label);
 }
 
-/// Ported from `aarush-io/melo`: user-selectable liquid glass tint palette.
-enum MeloGlassTint {
+/// Ported from `aarush-io/qt`: user-selectable liquid glass tint palette.
+enum QtGlassTint {
   song('Song Artwork'),
   lime('Acid Lime'),
   lavender('Soft Lavender'),
@@ -26,61 +26,61 @@ enum MeloGlassTint {
   black('Obsidian Monochrome');
 
   final String label;
-  const MeloGlassTint(this.label);
+  const QtGlassTint(this.label);
 
   Color resolveColor({ArtworkPalette? palette}) {
     switch (this) {
-      case MeloGlassTint.song:
+      case QtGlassTint.song:
         return palette?.dominantColor ?? AppColors.accentLavender;
-      case MeloGlassTint.lime:
+      case QtGlassTint.lime:
         return AppColors.accentLime;
-      case MeloGlassTint.lavender:
+      case QtGlassTint.lavender:
         return AppColors.accentLavender;
-      case MeloGlassTint.mint:
+      case QtGlassTint.mint:
         return AppColors.accentMint;
-      case MeloGlassTint.iceBlue:
+      case QtGlassTint.iceBlue:
         return AppColors.iceBlue;
-      case MeloGlassTint.amethyst:
+      case QtGlassTint.amethyst:
         return AppColors.amethyst;
-      case MeloGlassTint.white:
+      case QtGlassTint.white:
         return Colors.white;
-      case MeloGlassTint.black:
+      case QtGlassTint.black:
         return AppColors.obsidian;
     }
   }
 }
 
-/// Configuration state for Melo's Liquid Glass engine ("Make It Yours" customization).
+/// Configuration state for Qt's Liquid Glass engine ("Make It Yours" customization).
 @immutable
-class MeloSurfaceOptions {
-  final MeloSurfaceStyle style;
+class QtSurfaceOptions {
+  final QtSurfaceStyle style;
   final double transparency; // 0.0 (opaque) .. 1.0 (ultra sheer)
   final double blur; // 0.0 .. 32.0 sigma
   final double saturation; // 0.0 .. 2.0
-  final MeloGlassTint tint;
+  final QtGlassTint tint;
   final double darkness; // 0.0 .. 1.0 (pure black mode intensity)
   final bool pureBlackMode;
 
-  const MeloSurfaceOptions({
-    this.style = MeloSurfaceStyle.glass,
+  const QtSurfaceOptions({
+    this.style = QtSurfaceStyle.glass,
     this.transparency = 0.34,
     this.blur = 24.0,
     this.saturation = 1.15,
-    this.tint = MeloGlassTint.song,
+    this.tint = QtGlassTint.song,
     this.darkness = 0.72,
     this.pureBlackMode = false,
   });
 
-  MeloSurfaceOptions copyWith({
-    MeloSurfaceStyle? style,
+  QtSurfaceOptions copyWith({
+    QtSurfaceStyle? style,
     double? transparency,
     double? blur,
     double? saturation,
-    MeloGlassTint? tint,
+    QtGlassTint? tint,
     double? darkness,
     bool? pureBlackMode,
   }) {
-    return MeloSurfaceOptions(
+    return QtSurfaceOptions(
       style: style ?? this.style,
       transparency: (transparency ?? this.transparency).clamp(0.0, 1.0),
       blur: (blur ?? this.blur).clamp(0.0, 32.0),
@@ -92,18 +92,18 @@ class MeloSurfaceOptions {
   }
 }
 
-class MeloSurfaceNotifier extends StateNotifier<MeloSurfaceOptions> {
-  MeloSurfaceNotifier() : super(const MeloSurfaceOptions());
+class QtSurfaceNotifier extends StateNotifier<QtSurfaceOptions> {
+  QtSurfaceNotifier() : super(const QtSurfaceOptions());
 
-  void setStyle(MeloSurfaceStyle style) {
+  void setStyle(QtSurfaceStyle style) {
     switch (style) {
-      case MeloSurfaceStyle.glass:
+      case QtSurfaceStyle.glass:
         state = state.copyWith(style: style, blur: 24.0, transparency: 0.34);
         break;
-      case MeloSurfaceStyle.frost:
+      case QtSurfaceStyle.frost:
         state = state.copyWith(style: style, blur: 30.0, transparency: 0.22);
         break;
-      case MeloSurfaceStyle.solid:
+      case QtSurfaceStyle.solid:
         state = state.copyWith(style: style, blur: 0.0, transparency: 0.05);
         break;
     }
@@ -121,7 +121,7 @@ class MeloSurfaceNotifier extends StateNotifier<MeloSurfaceOptions> {
     state = state.copyWith(saturation: value);
   }
 
-  void setTint(MeloGlassTint tint) {
+  void setTint(QtGlassTint tint) {
     state = state.copyWith(tint: tint);
   }
 
@@ -136,19 +136,19 @@ class MeloSurfaceNotifier extends StateNotifier<MeloSurfaceOptions> {
   }
 
   void resetDefaults() {
-    state = const MeloSurfaceOptions();
+    state = const QtSurfaceOptions();
   }
 }
 
-/// Global Riverpod provider for Melo's Liquid Glass tuning.
-final meloSurfaceProvider =
-    StateNotifierProvider<MeloSurfaceNotifier, MeloSurfaceOptions>((ref) {
-  return MeloSurfaceNotifier();
+/// Global Riverpod provider for Qt's Liquid Glass tuning.
+final qtSurfaceProvider =
+    StateNotifierProvider<QtSurfaceNotifier, QtSurfaceOptions>((ref) {
+  return QtSurfaceNotifier();
 });
 
 /// Reusable Liquid Glass container with `ClipRRect`, `BackdropFilter`,
 /// subtle tint blending, and a 1px top-left-to-bottom-right specular border gradient.
-class MeloGlassContainer extends ConsumerWidget {
+class QtGlassContainer extends ConsumerWidget {
   final Widget child;
   final double borderRadius;
   final EdgeInsetsGeometry? padding;
@@ -164,7 +164,7 @@ class MeloGlassContainer extends ConsumerWidget {
   final VoidCallback? onTap;
   final AlignmentGeometry? alignment;
 
-  const MeloGlassContainer({
+  const QtGlassContainer({
     super.key,
     required this.child,
     this.borderRadius = 24.0,
@@ -184,10 +184,10 @@ class MeloGlassContainer extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final surfaceOpts = ref.watch(meloSurfaceProvider);
+    final surfaceOpts = ref.watch(qtSurfaceProvider);
     final palette = ref.watch(artworkPaletteProvider);
 
-    final effectiveBlur = surfaceOpts.style == MeloSurfaceStyle.solid
+    final effectiveBlur = surfaceOpts.style == QtSurfaceStyle.solid
         ? 0.0
         : (blurSigma ?? surfaceOpts.blur);
 
@@ -201,7 +201,7 @@ class MeloGlassContainer extends ConsumerWidget {
     final blendedSurface = Color.lerp(
           baseFill,
           tintColor,
-          surfaceOpts.style == MeloSurfaceStyle.solid ? 0.04 : 0.11,
+          surfaceOpts.style == QtSurfaceStyle.solid ? 0.04 : 0.11,
         ) ??
         baseFill;
 

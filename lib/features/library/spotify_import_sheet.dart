@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../core/widgets/press_bounce.dart';
 import '../../data/playback/local_library_service.dart';
 import '../../data/spotify/spotify_import_service.dart';
+import '../../data/youtube/youtube_audio_service.dart';
 import '../../data/youtube/youtube_music_service.dart';
 
 /// Matte-black bottom sheet allowing users to paste a public Spotify playlist URL
@@ -85,10 +86,13 @@ class _SpotifyImportSheetState extends ConsumerState<SpotifyImportSheet> {
         _progress = 0.12;
       });
 
+      final ytAudioService = ref.read(youtubeAudioServiceProvider);
       final ytService = ref.read(youtubeMusicServiceProvider);
       final matchedTracks = await _importer.matchTracksOnYouTube(
         stubs: payload.tracks,
+        youtubeAudioService: ytAudioService,
         youtubeService: ytService,
+        defaultCoverUrl: payload.coverUrl,
         maxTracks: 50,
         onProgress: (completed, total, title) {
           if (!mounted) return;

@@ -12,7 +12,7 @@ import '../models/music_track.dart';
 import '../models/playlist_model.dart';
 import '../youtube/youtube_music_service.dart';
 import 'equalizer_manager.dart';
-import 'melo_audio_handler.dart';
+import 'qt_audio_handler.dart';
 
 /// Profile model representing a YouTuber / YouTube Channel.
 @immutable
@@ -648,7 +648,7 @@ class LocalLibraryNotifier extends StateNotifier<LibraryState> {
             : null,
       );
 
-      final playerState = ref.read(meloPlayerProvider);
+      final playerState = ref.read(qtPlayerProvider);
       if (!playerState.isPlaying && prefs['lastTrackJson'] is String) {
         final rawTrack = jsonDecode(prefs['lastTrackJson'] as String);
         if (rawTrack is Map<String, dynamic>) {
@@ -664,7 +664,7 @@ class LocalLibraryNotifier extends StateNotifier<LibraryState> {
             }
           }
           final lastPosMs = (prefs['lastPositionMs'] as num?)?.toInt() ?? 0;
-          ref.read(meloPlayerProvider.notifier).restoreSavedSessionTrack(
+          ref.read(qtPlayerProvider.notifier).restoreSavedSessionTrack(
                 track: restoredTrack,
                 queue: restoredQueue,
                 position: Duration(milliseconds: lastPosMs.clamp(0, 3600000)),
@@ -699,7 +699,7 @@ class LocalLibraryNotifier extends StateNotifier<LibraryState> {
     _prefsDebounceTimer = Timer(const Duration(seconds: 2), () {
       if (!mounted || _activeUserId == null) return;
       final eq = _ref.read(equalizerProvider);
-      final player = _ref.read(meloPlayerProvider);
+      final player = _ref.read(qtPlayerProvider);
       _enqueueMutation('UPDATE_PREFERENCES', <String, dynamic>{
         'wifiQuality': player.wifiQuality.name,
         'mobileQuality': player.mobileQuality.name,

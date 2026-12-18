@@ -9,7 +9,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../core/widgets/press_bounce.dart';
 import '../../data/models/music_track.dart';
 import '../../data/playback/local_library_service.dart';
-import '../../data/playback/melo_audio_handler.dart';
+import '../../data/playback/qt_audio_handler.dart';
 import '../../data/youtube/youtube_music_service.dart';
 
 /// Clean Playlist Detail Screen:
@@ -146,8 +146,8 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
   Widget build(BuildContext context) {
     final libState = ref.watch(libraryProvider);
     final libCtrl = ref.read(libraryProvider.notifier);
-    final playerState = ref.watch(meloPlayerProvider);
-    final playerCtrl = ref.read(meloPlayerProvider.notifier);
+    final playerState = ref.watch(qtPlayerProvider);
+    final playerCtrl = ref.read(qtPlayerProvider.notifier);
 
     final playlist = libState.userPlaylists
         .where((p) => p.id == widget.playlistId)

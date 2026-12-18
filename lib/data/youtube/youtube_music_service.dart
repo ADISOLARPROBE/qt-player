@@ -14,7 +14,7 @@ const String kYtmPlaylistPrefix = 'ytm:playlist:';
 /// or set it inside the app in Make It Yours -> YouTube Data API v3).
 const String kYouTubeDataApiV3Key = String.fromEnvironment(
   'YOUTUBE_API_KEY',
-  defaultValue: 'AIzaSyClz0K_srygqZNyjOUF1DiTbrA_TUoPUUM',
+  defaultValue: '',
 );
 
 /// One audio format returned by the YouTube InnerTube `/player` endpoint.
@@ -192,7 +192,7 @@ class MoodOrGenreItem {
   final String accentHex;
 }
 
-/// Ported from Melo (`YouTubeMusic.kt`).
+/// Ported from Qt (`YouTubeMusic.kt`).
 /// Handles anonymous InnerTube search, trending/moods discovery, visitorData token learning,
 /// and cascading multi-client stream resolution (`VISIONOS` -> `ANDROID_VR` -> `ANDROID` ->
 /// `TVHTML5_SIMPLY_EMBEDDED` -> `IOS` -> `MWEB` -> `WEB`) with automatic offline/rate-limit
@@ -667,7 +667,7 @@ class YouTubeMusicService {
           return resolved;
         }
       } catch (_) {
-        // Retry once with a freshly minted visitorData token as Melo does
+        // Retry once with a freshly minted visitorData token as Qt does
         final freshVisitor = (_visitorData != null && _visitorData != initialVisitor)
             ? _visitorData
             : await _mintVisitorData();
