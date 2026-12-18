@@ -43,11 +43,21 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+/android/.kotlin/
+/android/local.properties
+/android/key.properties
+*.jks
+*.keystore
+*.apk
+*.aab
 
 # Widget Preview related
 .widget_preview/
 
-# Auth Backend related
+# Auth Backend & Secrets
 backend/node_modules/
 backend/dist/
 backend/.env
+.env
+.env.*
+!.env.example
