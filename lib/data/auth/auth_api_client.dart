@@ -217,7 +217,7 @@ class AuthApiClient {
         err.type == DioExceptionType.connectionError) {
       return AuthApiException(
         message:
-            'Cannot reach auth server ($_baseUrl). Make sure the backend is running and Server URL is correct.',
+            'Cannot reach server. Check your internet connection and try again.',
         code: 'NETWORK_ERROR',
         statusCode: status,
       );

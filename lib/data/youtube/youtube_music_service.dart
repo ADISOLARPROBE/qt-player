@@ -4,7 +4,9 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../auth/auth_provider.dart';
 import '../models/music_track.dart';
+import '../playback/local_library_service.dart';
 import 'youtube_clients.dart';
 
 const String kYtmTrackPrefix = 'ytm:track:';
@@ -1924,6 +1926,178 @@ class YouTubeMusicService {
     }
   }
 
+  /// Queries YouTube Music's own `next` (`RDAMVM<videoId>`) Radio/Up-Next recommendation engine
+  /// for a given seed song, returning tracks suggested by YouTube Music's algorithm.
+  Future<List<MusicTrack>> fetchUpNextRadioSuggestions(
+    String seedVideoIdOrTrackId, {
+    int limit = 15,
+  }) async {
+    final vid = extractVideoId(seedVideoIdOrTrackId);
+    if (vid.isEmpty) return const <MusicTrack>[];
+
+    try {
+      final res = await _musicRequest(
+        'next',
+        <String, dynamic>{
+          'videoId': vid,
+          'playlistId': 'RDAMVM$vid',
+          'isAudioOnly': true,
+        },
+        gl: 'IN',
+      );
+      final parsed = _parsePlaylistPanelTracks(res)
+          .where((t) => extractVideoId(t.id) != vid)
+          .toList();
+      if (parsed.isNotEmpty) {
+        return parsed.take(limit).toList();
+      }
+    } catch (_) {}
+
+    return const <MusicTrack>[];
+  }
+
+  /// Builds dynamic Home song suggestions using YouTube Music's Radio (`RDAMVM`) algorithm
+  /// seeded from the user's recently played and liked songs.
+  /// Automatically adapts as the user's listening changes.
+  Future<List<MusicTrack>> fetchPersonalizedSuggestions({
+    required List<String> seedVideoIds,
+    String? fallbackQuery,
+    int limit = 20,
+  }) async {
+    final cleanSeeds = <String>[];
+    final seenSeeds = <String>{};
+    for (final raw in seedVideoIds) {
+      final vid = extractVideoId(raw);
+      if (vid.isNotEmpty && seenSeeds.add(vid)) {
+        cleanSeeds.add(vid);
+        if (cleanSeeds.length >= 3) break;
+      }
+    }
+
+    if (cleanSeeds.isEmpty) {
+      if (fallbackQuery != null && fallbackQuery.trim().isNotEmpty) {
+        final searched = await search(fallbackQuery.trim(), limit: limit);
+        final ytOnly =
+            searched.where((t) => t.source == TrackSource.youtube).toList();
+        if (ytOnly.isNotEmpty) return ytOnly.take(limit).toList();
+      }
+      return fetchDailyTopMusicVideosIndia(limit: limit);
+    }
+
+    // Query YouTube Music's RDAMVM Radio algorithm in parallel across recent listening seeds
+    final perSeedLists = await Future.wait<List<MusicTrack>>(
+      cleanSeeds.map((vid) => fetchUpNextRadioSuggestions(vid, limit: 12)),
+    );
+
+    final combined = <MusicTrack>[];
+    final seenTrackIds = <String>{};
+    final maxLen = perSeedLists.fold<int>(
+      0,
+      (prev, list) => list.length > prev ? list.length : prev,
+    );
+
+    // Interleave recommendations across recent seeds so variety stays high
+    for (int i = 0; i < maxLen; i++) {
+      for (final list in perSeedLists) {
+        if (i < list.length) {
+          final track = list[i];
+          final vid = extractVideoId(track.id);
+          if (!seenSeeds.contains(vid) && seenTrackIds.add(track.id)) {
+            combined.add(track);
+            if (combined.length >= limit) {
+              return combined;
+            }
+          }
+        }
+      }
+    }
+
+    return combined;
+  }
+
+  List<MusicTrack> _parsePlaylistPanelTracks(Map<String, dynamic> root) {
+    final tracks = <MusicTrack>[];
+    final seenIds = <String>{};
+
+    _walkJson(root, (node) {
+      final panel = node['playlistPanelVideoRenderer'];
+      if (panel is! Map<String, dynamic>) return;
+
+      final videoId = panel['videoId']?.toString().trim() ?? '';
+      if (videoId.isEmpty || !seenIds.add(videoId)) return;
+
+      final titleRuns = panel['title']?['runs'];
+      final title = (titleRuns is List)
+          ? titleRuns.map((r) => r['text']?.toString() ?? '').join().trim()
+          : '';
+      if (title.isEmpty) return;
+
+      String artist = 'YouTube Music';
+      String channelId = '';
+      final longRuns = panel['longBylineText']?['runs'];
+      final shortRuns = panel['shortBylineText']?['runs'];
+      final artistRuns = (longRuns is List && longRuns.isNotEmpty)
+          ? longRuns
+          : (shortRuns is List ? shortRuns : null);
+      if (artistRuns != null && artistRuns.isNotEmpty) {
+        final first = artistRuns.first;
+        if (first is Map) {
+          final name = first['text']?.toString().trim() ?? '';
+          if (name.isNotEmpty) artist = name;
+          final bid = first['navigationEndpoint']?['browseEndpoint']
+                  ?['browseId']
+              ?.toString();
+          if (bid != null && bid.isNotEmpty) channelId = bid;
+        }
+      }
+
+      String durationText = '';
+      final lengthRuns = panel['lengthText']?['runs'];
+      if (lengthRuns is List && lengthRuns.isNotEmpty) {
+        durationText =
+            lengthRuns.map((r) => r['text']?.toString() ?? '').join().trim();
+      } else if (panel['lengthText']?['simpleText'] != null) {
+        durationText = panel['lengthText']['simpleText'].toString().trim();
+      }
+
+      String coverUrl = '';
+      final thumbs = panel['thumbnail']?['thumbnails'];
+      if (thumbs is List && thumbs.isNotEmpty) {
+        final last = thumbs.last;
+        if (last is Map && last['url'] != null) {
+          coverUrl = last['url'].toString();
+        }
+      }
+
+      tracks.add(
+        MusicTrack.youtube(
+          videoId: videoId,
+          title: title,
+          artist: artist,
+          duration: _parseDurationText(durationText),
+          coverUrl: coverUrl,
+          channelId: channelId,
+          channelTitle: artist,
+          genre: 'Suggested',
+        ),
+      );
+    });
+
+    return tracks;
+  }
+
+  static Duration _parseDurationText(String raw) {
+    final parts = raw.trim().split(':').map(int.tryParse).toList();
+    if (parts.any((p) => p == null)) return const Duration(minutes: 3, seconds: 15);
+    if (parts.length == 2) {
+      return Duration(minutes: parts[0]!, seconds: parts[1]!);
+    }
+    if (parts.length == 3) {
+      return Duration(hours: parts[0]!, minutes: parts[1]!, seconds: parts[2]!);
+    }
+    return const Duration(minutes: 3, seconds: 15);
+  }
+
   /// Fetches paginated batches from Daily Top Music Videos - India for infinite scrolling on Home.
   Future<List<MusicTrack>> fetchRecommendationPage(
     int page, {
@@ -2139,4 +2313,51 @@ final youtubeChannelsProvider =
   final ytm = ref.read(youtubeMusicServiceProvider);
   final trending = await ref.watch(youtubeTrendingProvider.future);
   return ytm.fetchRecommendedChannels(seedTracks: trending, limit: 18);
+});
+
+/// Dynamic Home song suggestions powered by YouTube Music's `RDAMVM` Radio algorithm,
+/// automatically re-computing whenever the user's recently played or liked tracks change.
+final youtubePersonalizedSuggestionsProvider =
+    FutureProvider<List<MusicTrack>>((ref) async {
+  final isAuthenticated = ref.watch(
+    authControllerProvider.select((s) => s.isAuthenticated),
+  );
+  if (!isAuthenticated) return const <MusicTrack>[];
+
+  final ytm = ref.read(youtubeMusicServiceProvider);
+
+  // Watch a stable seed signature of up to 3 recent/liked YouTube video IDs
+  final seedSignature = ref.watch(
+    libraryProvider.select((lib) {
+      final seeds = <String>[];
+      final seen = <String>{};
+      for (final t in [...lib.recentlyPlayed, ...lib.likedTracks]) {
+        final vid = t.youtubeVideoId;
+        if (vid != null && vid.isNotEmpty && seen.add(vid)) {
+          seeds.add(vid);
+          if (seeds.length >= 3) break;
+        }
+      }
+      final latestQuery = lib.searchHistory.isNotEmpty
+          ? lib.searchHistory.first.query.trim()
+          : '';
+      return '${seeds.join(',')}|$latestQuery';
+    }),
+  );
+
+  final parts = seedSignature.split('|');
+  final seedIds = parts.first.isEmpty
+      ? const <String>[]
+      : parts.first.split(',').where((s) => s.isNotEmpty).toList();
+  final fallbackQuery = parts.length > 1 ? parts[1] : null;
+
+  if (seedIds.isEmpty && (fallbackQuery == null || fallbackQuery.isEmpty)) {
+    return ref.watch(youtubeTrendingProvider.future);
+  }
+
+  return ytm.fetchPersonalizedSuggestions(
+    seedVideoIds: seedIds,
+    fallbackQuery: fallbackQuery,
+    limit: 20,
+  );
 });

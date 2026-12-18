@@ -62,7 +62,7 @@ class SpotifyImportService {
 
   final Dio _dio;
 
-  /// Extracts a Spotify playlist ID from any share URL, embed URL, or URI.
+  /// Extracts a Spotify playlist ID from any share URL, embed URL, URI, or bare ID.
   static String? extractPlaylistId(String rawInput) {
     final trimmed = rawInput.trim();
     if (trimmed.isEmpty) return null;
@@ -79,15 +79,48 @@ class SpotifyImportService {
     ).firstMatch(trimmed);
     if (urlMatch != null) return urlMatch.group(1);
 
+    // Accept bare Spotify Playlist IDs (typically 22 alphanumeric characters)
+    final bareIdMatch = RegExp(r'^([a-zA-Z0-9]{15,30})$').firstMatch(trimmed);
+    if (bareIdMatch != null) return bareIdMatch.group(1);
+
     return null;
   }
 
+  /// Resolves `spotify.link` / `spotify.app.link` mobile share redirects to a canonical Spotify URL.
+  Future<String?> _resolveShortSpotifyLink(String rawInput) async {
+    final trimmed = rawInput.trim();
+    if (!RegExp(
+      r'^https?://(?:spotify\.link|spotify\.app\.link)/',
+      caseSensitive: false,
+    ).hasMatch(trimmed)) {
+      return null;
+    }
+    try {
+      final res = await _dio.get<String>(
+        trimmed,
+        options: Options(
+          followRedirects: true,
+          maxRedirects: 5,
+          responseType: ResponseType.plain,
+        ),
+      );
+      final resolvedUri = res.realUri.toString();
+      final fromUri = extractPlaylistId(resolvedUri);
+      if (fromUri != null) return fromUri;
+      final body = res.data ?? '';
+      return extractPlaylistId(body);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Fetches playlist metadata and track stubs from Spotify's public embed page.
-  Future<SpotifyPlaylistPayload> fetchPlaylist(String urlOrUri) async {
-    final playlistId = extractPlaylistId(urlOrUri);
+  Future<SpotifyPlaylistPayload> fetchPlaylist(String urlOrId) async {
+    var playlistId = extractPlaylistId(urlOrId);
+    playlistId ??= await _resolveShortSpotifyLink(urlOrId);
     if (playlistId == null) {
       throw const SpotifyImportException(
-        'Paste a valid Spotify playlist link (e.g. https://open.spotify.com/playlist/...).',
+        'Paste a valid Spotify playlist link or ID (e.g. https://open.spotify.com/playlist/... or 37i9dQZF1DX...).',
       );
     }
 

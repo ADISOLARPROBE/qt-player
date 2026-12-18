@@ -113,6 +113,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final worldTrendingAsync = ref.watch(youtubeWorldTrendingProvider);
+    final personalizedAsync = ref.watch(youtubePersonalizedSuggestionsProvider);
     final trendingAsync = ref.watch(youtubeTrendingProvider);
     final playlistsAsync = ref.watch(youtubePlaylistsProvider);
     final channelsAsync = ref.watch(youtubeChannelsProvider);
@@ -176,8 +177,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       }
     }
 
-    // "Made for You" horizontal picks (N-Music section)
-    final mightLikePicks = curatedPool.skip(3).take(8).toList();
+    // "Made for You" uses YouTube Music's RDAMVM Radio suggestions based on user's listening
+    final personalizedPool =
+        (personalizedAsync.valueOrNull ?? const <MusicTrack>[])
+            .where((t) => t.source == TrackSource.youtube)
+            .toList();
+    final hasListeningSeeds =
+        recentlyPlayed.isNotEmpty || likedTracks.isNotEmpty;
+    final mightLikePicks = personalizedPool.isNotEmpty
+        ? personalizedPool.take(12).toList()
+        : curatedPool.skip(3).take(8).toList();
 
     return ColoredBox(
       color: const Color(0xFF08080A),
@@ -393,11 +402,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               const SliverToBoxAdapter(child: SizedBox(height: 22)),
             ],
 
-            // 4B. "Made for You" Horizontal Play Cards (N-Music Home)
+            // 4B. "Made for You" Horizontal Play Cards (YouTube Music Radio Suggestions)
             if (_selectedTab == 'All' && mightLikePicks.isNotEmpty) ...[
               SliverToBoxAdapter(
                 child: _SectionHeader(
                   title: 'Made for You',
+                  subtitle: hasListeningSeeds
+                      ? 'Based on your listening • YouTube Music'
+                      : 'YouTube Music suggestions',
                   actionLabel: 'See all',
                   onSeeAll: () => setState(() => _selectedTab = 'Curated'),
                 ),
@@ -419,7 +431,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         isCurrent: isCurrent,
                         onTap: () => playerCtrl.playTrack(
                           track,
-                          newQueue: curatedPool,
+                          newQueue: personalizedPool.isNotEmpty
+                              ? personalizedPool
+                              : curatedPool,
                         ),
                       );
                     },

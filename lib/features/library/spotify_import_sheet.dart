@@ -59,10 +59,14 @@ class _SpotifyImportSheetState extends ConsumerState<SpotifyImportSheet> {
     FocusScope.of(context).unfocus();
 
     final rawUrl = _urlCtrl.text.trim();
-    if (SpotifyImportService.extractPlaylistId(rawUrl) == null) {
+    final isShortLink = RegExp(
+      r'^https?://(?:spotify\.link|spotify\.app\.link)/',
+      caseSensitive: false,
+    ).hasMatch(rawUrl);
+    if (SpotifyImportService.extractPlaylistId(rawUrl) == null && !isShortLink) {
       setState(() {
         _errorMessage =
-            'Paste a valid Spotify playlist link (https://open.spotify.com/playlist/...).';
+            'Paste a valid Spotify playlist link or ID (e.g. 37i9dQZF1DX...).';
       });
       return;
     }
@@ -213,7 +217,7 @@ class _SpotifyImportSheetState extends ConsumerState<SpotifyImportSheet> {
                           ),
                         ),
                         Text(
-                          'Paste any public Spotify playlist link (up to 50 songs)',
+                          'Paste any public Spotify playlist link or ID (up to 50 songs)',
                           style: GoogleFonts.plusJakartaSans(
                             fontSize: 12,
                             color: const Color(0xFF8A8E9E),
@@ -239,7 +243,7 @@ class _SpotifyImportSheetState extends ConsumerState<SpotifyImportSheet> {
                   }
                 },
                 decoration: InputDecoration(
-                  hintText: 'https://open.spotify.com/playlist/...',
+                  hintText: 'Spotify playlist link or ID',
                   hintStyle: GoogleFonts.plusJakartaSans(
                     fontSize: 13,
                     color: const Color(0xFF6B6D78),

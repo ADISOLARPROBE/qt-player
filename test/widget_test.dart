@@ -765,6 +765,10 @@ void main() {
       ),
       '37i9dQZF1DX4dyzvuaRJ0n',
     );
+    expect(
+      SpotifyImportService.extractPlaylistId('37i9dQZF1DXcBWIGoYBM5M'),
+      '37i9dQZF1DXcBWIGoYBM5M',
+    );
     expect(SpotifyImportService.extractPlaylistId('https://example.com/nope'), isNull);
 
     final storage = InMemoryTokenStorage();
