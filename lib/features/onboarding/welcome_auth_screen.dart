@@ -13,6 +13,7 @@ enum _AuthFormMode {
   welcome,
   register,
   login,
+  forgotPassword,
 }
 
 /// Monochrome Welcome, Registration & Login Screen connected to the JWT Auth Backend.
@@ -28,10 +29,15 @@ class _WelcomeAuthScreenState extends ConsumerState<WelcomeAuthScreen> {
   late final TextEditingController _nameCtrl;
   late final TextEditingController _emailCtrl;
   late final TextEditingController _passwordCtrl;
+  late final TextEditingController _resetCodeCtrl;
+  late final TextEditingController _newPasswordCtrl;
   String _pickedAvatarPath = '';
   bool _isPickingPhoto = false;
   bool _obscurePassword = true;
+  bool _resetCodeSent = false;
+  bool _isResetBusy = false;
   String? _localValidationError;
+  String? _infoMessage;
 
   static const String _shyEmojiAscii = r'''
       . - ~ ~ ~ ~ ~ - .
@@ -55,6 +61,8 @@ class _WelcomeAuthScreenState extends ConsumerState<WelcomeAuthScreen> {
     );
     _emailCtrl = TextEditingController();
     _passwordCtrl = TextEditingController();
+    _resetCodeCtrl = TextEditingController();
+    _newPasswordCtrl = TextEditingController();
     _pickedAvatarPath = lib.userAvatarUrl;
   }
 
@@ -63,14 +71,21 @@ class _WelcomeAuthScreenState extends ConsumerState<WelcomeAuthScreen> {
     _nameCtrl.dispose();
     _emailCtrl.dispose();
     _passwordCtrl.dispose();
+    _resetCodeCtrl.dispose();
+    _newPasswordCtrl.dispose();
     super.dispose();
   }
 
-  void _switchMode(_AuthFormMode nextMode) {
+  void _switchMode(_AuthFormMode nextMode, {String? infoMessage}) {
     HapticFeedback.selectionClick();
     ref.read(authControllerProvider.notifier).clearError();
     setState(() {
       _localValidationError = null;
+      _infoMessage = infoMessage;
+      if (nextMode != _AuthFormMode.forgotPassword) {
+        _resetCodeSent = false;
+        _isResetBusy = false;
+      }
       _mode = nextMode;
     });
   }
@@ -145,103 +160,89 @@ class _WelcomeAuthScreenState extends ConsumerState<WelcomeAuthScreen> {
     }
   }
 
-  void _showServerUrlDialog(BuildContext context, String currentUrl) {
-    final urlCtrl = TextEditingController(text: currentUrl);
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => Dialog(
-        backgroundColor: const Color(0xFF14151C),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Auth Server URL',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Emulator: http://10.0.2.2:4000\nPhysical phone (Wi-Fi): http://<PC_IP>:4000',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 12,
-                  height: 1.4,
-                  color: const Color(0xFF8A8E9E),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: urlCtrl,
-                style: GoogleFonts.jetBrainsMono(
-                  fontSize: 13,
-                  color: Colors.white,
-                ),
-                decoration: InputDecoration(
-                  hintText: 'http://10.0.2.2:4000',
-                  hintStyle: GoogleFonts.jetBrainsMono(
-                    color: const Color(0xFF6E6E7A),
-                  ),
-                  filled: true,
-                  fillColor: const Color(0xFF1C1D27),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide.none,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.of(ctx).pop(),
-                    child: Text(
-                      'Cancel',
-                      style: GoogleFonts.plusJakartaSans(
-                        color: const Color(0xFF8A8E9E),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  PressBounce(
-                    onTap: () {
-                      ref
-                          .read(authControllerProvider.notifier)
-                          .setApiBaseUrl(urlCtrl.text);
-                      Navigator.of(ctx).pop();
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 18,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Text(
-                        'Save',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF09090C),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+  Future<void> _sendResetCode() async {
+    if (_isResetBusy) return;
+    FocusScope.of(context).unfocus();
+    final email = _emailCtrl.text.trim();
+    final emailRegex = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
+    if (!emailRegex.hasMatch(email)) {
+      setState(() {
+        _localValidationError = 'Please enter a valid email address.';
+        _infoMessage = null;
+      });
+      return;
+    }
+
+    setState(() {
+      _isResetBusy = true;
+      _localValidationError = null;
+      _infoMessage = null;
+    });
+
+    final res = await ref
+        .read(authControllerProvider.notifier)
+        .requestPasswordReset(email: email);
+    if (!mounted) return;
+    setState(() {
+      _isResetBusy = false;
+      if (res.ok) {
+        _resetCodeSent = true;
+        if (res.resetCode != null && res.resetCode!.isNotEmpty) {
+          _resetCodeCtrl.text = res.resetCode!;
+          _infoMessage = '${res.message} (Code: ${res.resetCode})';
+        } else {
+          _infoMessage = res.message;
+        }
+      } else {
+        _localValidationError = res.message;
+      }
+    });
+  }
+
+  Future<void> _confirmResetPassword() async {
+    if (_isResetBusy) return;
+    FocusScope.of(context).unfocus();
+    final email = _emailCtrl.text.trim();
+    final code = _resetCodeCtrl.text.trim();
+    final newPassword = _newPasswordCtrl.text;
+
+    if (!RegExp(r'^\d{6}$').hasMatch(code)) {
+      setState(() {
+        _localValidationError = 'Please enter the 6-digit reset code.';
+      });
+      return;
+    }
+    if (newPassword.length < 6) {
+      setState(() {
+        _localValidationError =
+            'New password must be at least 6 characters long.';
+      });
+      return;
+    }
+
+    setState(() {
+      _isResetBusy = true;
+      _localValidationError = null;
+    });
+
+    final res = await ref
+        .read(authControllerProvider.notifier)
+        .confirmPasswordReset(
+          email: email,
+          resetCode: code,
+          newPassword: newPassword,
+        );
+    if (!mounted) return;
+    setState(() => _isResetBusy = false);
+
+    if (res.ok) {
+      _passwordCtrl.clear();
+      _resetCodeCtrl.clear();
+      _newPasswordCtrl.clear();
+      _switchMode(_AuthFormMode.login, infoMessage: res.message);
+    } else {
+      setState(() => _localValidationError = res.message);
+    }
   }
 
   @override
@@ -257,9 +258,8 @@ class _WelcomeAuthScreenState extends ConsumerState<WelcomeAuthScreen> {
           padding: const EdgeInsets.fromLTRB(26, 16, 26, 22),
           child: Column(
             children: [
-              // Top bar: QT PLAYER brand mark + right Server URL button
+              // Clean top bar: QT PLAYER brand mark (server URL icon removed)
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Row(
                     mainAxisSize: MainAxisSize.min,
@@ -284,26 +284,6 @@ class _WelcomeAuthScreenState extends ConsumerState<WelcomeAuthScreen> {
                       ),
                     ],
                   ),
-                  GestureDetector(
-                    onTap: () =>
-                        _showServerUrlDialog(context, authState.apiBaseUrl),
-                    child: Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: const Color(0xFF141418),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.10),
-                        ),
-                      ),
-                      child: const Icon(
-                        Icons.dns_outlined,
-                        size: 16,
-                        color: Color(0xFF9EA2B3),
-                      ),
-                    ),
-                  ),
                 ],
               ),
 
@@ -313,12 +293,18 @@ class _WelcomeAuthScreenState extends ConsumerState<WelcomeAuthScreen> {
                     duration: const Duration(milliseconds: 240),
                     child: _mode == _AuthFormMode.welcome
                         ? _buildWelcomeStage(activeError)
-                        : _buildAuthForm(
-                            context,
-                            isRegister: _mode == _AuthFormMode.register,
-                            isSubmitting: isSubmitting,
-                            errorMessage: activeError,
-                          ),
+                        : _mode == _AuthFormMode.forgotPassword
+                            ? _buildForgotPasswordForm(
+                                errorMessage: activeError,
+                                infoMessage: _infoMessage,
+                              )
+                            : _buildAuthForm(
+                                context,
+                                isRegister: _mode == _AuthFormMode.register,
+                                isSubmitting: isSubmitting,
+                                errorMessage: activeError,
+                                infoMessage: _infoMessage,
+                              ),
                   ),
                 ),
               ),
@@ -439,11 +425,159 @@ class _WelcomeAuthScreenState extends ConsumerState<WelcomeAuthScreen> {
     );
   }
 
+  Widget _buildForgotPasswordForm({
+    required String? errorMessage,
+    required String? infoMessage,
+  }) {
+    return SingleChildScrollView(
+      key: const ValueKey<String>('forgot_password_form'),
+      physics: const BouncingScrollPhysics(),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 58,
+            height: 58,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: const Color(0xFF141418),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.10),
+              ),
+            ),
+            child: const Icon(
+              Icons.lock_reset_rounded,
+              color: Color(0xFFFF2D3B),
+              size: 28,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            _resetCodeSent ? 'Set New Password' : 'Forgot Password',
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 24,
+              fontWeight: FontWeight.w700,
+              color: Colors.white,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            _resetCodeSent
+                ? 'Enter the 6-digit code and choose a new password.'
+                : 'Enter your account email to receive a reset code.',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 13,
+              color: const Color(0xFF8A8E9E),
+            ),
+          ),
+          const SizedBox(height: 18),
+          _buildRoundedField(
+            fieldKey: const Key('forgot_email_field'),
+            controller: _emailCtrl,
+            hintText: 'Email Address',
+            prefixIcon: Icons.alternate_email_rounded,
+            keyboardType: TextInputType.emailAddress,
+            textInputAction:
+                _resetCodeSent ? TextInputAction.next : TextInputAction.done,
+            onSubmitted: _resetCodeSent ? null : (_) => _sendResetCode(),
+          ),
+          if (_resetCodeSent) ...[
+            const SizedBox(height: 12),
+            _buildRoundedField(
+              fieldKey: const Key('forgot_code_field'),
+              controller: _resetCodeCtrl,
+              hintText: '6-digit Reset Code',
+              prefixIcon: Icons.pin_outlined,
+              keyboardType: TextInputType.number,
+              textInputAction: TextInputAction.next,
+            ),
+            const SizedBox(height: 12),
+            _buildRoundedField(
+              fieldKey: const Key('forgot_new_password_field'),
+              controller: _newPasswordCtrl,
+              hintText: 'New Password (min 6 chars)',
+              prefixIcon: Icons.lock_outline_rounded,
+              obscureText: _obscurePassword,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _confirmResetPassword(),
+              suffixIcon: IconButton(
+                onPressed: () =>
+                    setState(() => _obscurePassword = !_obscurePassword),
+                icon: Icon(
+                  _obscurePassword
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                  size: 19,
+                  color: const Color(0xFF8A8E9E),
+                ),
+              ),
+            ),
+          ],
+          if (infoMessage != null && infoMessage.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            _buildInfoBanner(infoMessage),
+          ],
+          if (errorMessage != null && errorMessage.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            _buildErrorBanner(errorMessage),
+          ],
+          const SizedBox(height: 18),
+          PressBounce(
+            onTap: _isResetBusy
+                ? () {}
+                : (_resetCodeSent ? _confirmResetPassword : _sendResetCode),
+            child: Container(
+              key: const Key('forgot_submit_button'),
+              width: double.infinity,
+              height: 54,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(28),
+              ),
+              child: _isResetBusy
+                  ? const SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.4,
+                        color: Color(0xFF050507),
+                      ),
+                    )
+                  : Text(
+                      _resetCodeSent ? 'Reset Password' : 'Send Reset Code',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF050507),
+                      ),
+                    ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          GestureDetector(
+            onTap: () => _switchMode(_AuthFormMode.login),
+            child: Text(
+              'Back to Login',
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: Colors.white.withValues(alpha: 0.88),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildAuthForm(
     BuildContext context, {
     required bool isRegister,
     required bool isSubmitting,
     required String? errorMessage,
+    String? infoMessage,
   }) {
     return SingleChildScrollView(
       key: ValueKey<String>(isRegister ? 'register_form' : 'login_form'),
@@ -577,6 +711,30 @@ class _WelcomeAuthScreenState extends ConsumerState<WelcomeAuthScreen> {
             ),
           ),
 
+          if (!isRegister) ...[
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerRight,
+              child: GestureDetector(
+                key: const Key('auth_forgot_password_button'),
+                onTap: () => _switchMode(_AuthFormMode.forgotPassword),
+                child: Text(
+                  'Forgot Password?',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFFB5B8C6),
+                  ),
+                ),
+              ),
+            ),
+          ],
+
+          if (infoMessage != null && infoMessage.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            _buildInfoBanner(infoMessage),
+          ],
+
           if (errorMessage != null && errorMessage.isNotEmpty) ...[
             const SizedBox(height: 14),
             _buildErrorBanner(errorMessage),
@@ -706,6 +864,39 @@ class _WelcomeAuthScreenState extends ConsumerState<WelcomeAuthScreen> {
           borderRadius: BorderRadius.circular(28),
           borderSide: const BorderSide(color: Colors.white),
         ),
+      ),
+    );
+  }
+
+  Widget _buildInfoBanner(String message) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFF13261E),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: const Color(0xFF34D399).withValues(alpha: 0.35),
+        ),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.check_circle_outline_rounded,
+            size: 18,
+            color: Color(0xFF6EE7B7),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 12.5,
+                color: const Color(0xFFD1FAE5),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

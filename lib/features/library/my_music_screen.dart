@@ -10,6 +10,7 @@ import '../../data/youtube/youtube_music_service.dart';
 import 'add_to_playlist_sheet.dart';
 import 'artist_detail_screen.dart';
 import 'playlist_detail_screen.dart';
+import 'spotify_import_sheet.dart';
 import 'youtube_playlist_detail_screen.dart';
 
 /// Library Screen for Personal Playlists, Saved YouTube Playlists, Liked Songs, Channels, and History.
@@ -209,7 +210,28 @@ class _MyMusicScreenState extends ConsumerState<MyMusicScreen> {
                     ],
                   ),
                 ),
-                if (_selectedTab == 'Playlists')
+                if (_selectedTab == 'Playlists') ...[
+                  PressBounce(
+                    onTap: () => SpotifyImportSheet.show(context),
+                    child: Container(
+                      key: const Key('spotify_import_button'),
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF141418),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: const Color(0xFF1DB954).withValues(alpha: 0.45),
+                        ),
+                      ),
+                      child: const Icon(
+                        Icons.link_rounded,
+                        size: 19,
+                        color: Color(0xFF1DB954),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
                   PressBounce(
                     onTap: () => _showCreatePlaylistDialog(context),
                     child: Container(
@@ -225,7 +247,8 @@ class _MyMusicScreenState extends ConsumerState<MyMusicScreen> {
                         color: Color(0xFF09090C),
                       ),
                     ),
-                  )
+                  ),
+                ]
                 else if (_selectedTab == 'History' &&
                     libState.listeningHistory.isNotEmpty)
                   PressBounce(

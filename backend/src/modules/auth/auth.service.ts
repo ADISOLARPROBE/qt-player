@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { User } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import { AppError } from '../../middleware/error.middleware';
@@ -224,4 +225,168 @@ export async function logoutUser(rawRefreshToken?: string): Promise<void> {
     where: { tokenHash, revokedAt: null },
     data: { revokedAt: new Date() },
   });
+}
+
+function hashResetCode(code: string): string {
+  return crypto.createHash('sha256').update(code.trim()).digest('hex');
+}
+
+async function trySendResetEmail(email: string, resetCode: string): Promise<boolean> {
+  const resendKey = process.env.RESEND_API_KEY?.trim();
+  const fromEmail = process.env.RESET_EMAIL_FROM?.trim() || 'QT Player <onboarding@resend.dev>';
+  if (!resendKey) return false;
+
+  try {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${resendKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: fromEmail,
+        to: [email],
+        subject: 'QT Player — Password Reset Code',
+        text: `Your QT Player password reset code is ${resetCode}. It expires in 15 minutes.`,
+      }),
+    });
+    return res.ok;
+  } catch (err) {
+    console.error('[Reset Email Error]', err);
+    return false;
+  }
+}
+
+export async function requestPasswordReset(rawEmail: string): Promise<{
+  message: string;
+  emailSent: boolean;
+  resetCode?: string;
+}> {
+  const email = rawEmail.trim().toLowerCase();
+  if (!EMAIL_REGEX.test(email)) {
+    throw new AppError(
+      400,
+      'VALIDATION_ERROR',
+      'Please enter a valid email address.'
+    );
+  }
+
+  const user = await prisma.user.findUnique({ where: { email } });
+  if (!user) {
+    return {
+      message: 'If an account exists for that email, a reset code has been generated.',
+      emailSent: false,
+    };
+  }
+
+  // Invalidate any previous unused reset codes for this user
+  await prisma.passwordResetToken.updateMany({
+    where: { userId: user.id, usedAt: null },
+    data: { usedAt: new Date() },
+  });
+
+  const resetCode = crypto.randomInt(100000, 1000000).toString();
+  const tokenHash = hashResetCode(resetCode);
+  const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+
+  await prisma.passwordResetToken.create({
+    data: {
+      tokenHash,
+      userId: user.id,
+      expiresAt,
+    },
+  });
+
+  const emailSent = await trySendResetEmail(email, resetCode);
+  if (!emailSent) {
+    console.log(`[Password Reset] Code for ${email}: ${resetCode} (expires in 15m)`);
+    return {
+      message: 'Use the 6-digit reset code below to set a new password.',
+      emailSent: false,
+      resetCode,
+    };
+  }
+
+  return {
+    message: 'A 6-digit reset code has been sent to your email.',
+    emailSent: true,
+  };
+}
+
+export async function resetUserPassword(params: {
+  email: string;
+  resetCode: string;
+  newPassword: string;
+}): Promise<{ message: string }> {
+  const email = params.email.trim().toLowerCase();
+  const resetCode = params.resetCode.trim();
+  const newPassword = params.newPassword;
+
+  if (!EMAIL_REGEX.test(email)) {
+    throw new AppError(
+      400,
+      'VALIDATION_ERROR',
+      'Please enter a valid email address.'
+    );
+  }
+  if (!/^\d{6}$/.test(resetCode)) {
+    throw new AppError(
+      400,
+      'VALIDATION_ERROR',
+      'Please enter the 6-digit reset code.'
+    );
+  }
+  if (newPassword.length < 6) {
+    throw new AppError(
+      400,
+      'VALIDATION_ERROR',
+      'New password must be at least 6 characters long.'
+    );
+  }
+
+  const user = await prisma.user.findUnique({ where: { email } });
+  if (!user) {
+    throw new AppError(
+      400,
+      'INVALID_RESET_CODE',
+      'Invalid or expired reset code.'
+    );
+  }
+
+  const tokenHash = hashResetCode(resetCode);
+  const record = await prisma.passwordResetToken.findFirst({
+    where: {
+      userId: user.id,
+      tokenHash,
+      usedAt: null,
+      expiresAt: { gt: new Date() },
+    },
+  });
+
+  if (!record) {
+    throw new AppError(
+      400,
+      'INVALID_RESET_CODE',
+      'Invalid or expired reset code.'
+    );
+  }
+
+  const passwordHash = await hashPassword(newPassword);
+
+  await prisma.$transaction([
+    prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash },
+    }),
+    prisma.passwordResetToken.update({
+      where: { id: record.id },
+      data: { usedAt: new Date() },
+    }),
+    prisma.refreshToken.updateMany({
+      where: { userId: user.id, revokedAt: null },
+      data: { revokedAt: new Date() },
+    }),
+  ]);
+
+  return { message: 'Password reset successfully. Please log in.' };
 }

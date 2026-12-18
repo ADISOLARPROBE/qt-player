@@ -1762,6 +1762,66 @@ class YouTubeMusicService {
     return const <MusicTrack>[];
   }
 
+  /// Fetches World Trending / Global Top Songs for the Home cover-flow carousel.
+  Future<List<MusicTrack>> fetchWorldTrending({int limit = 20}) async {
+    String? globalChartBrowseId;
+    try {
+      final charts = await _musicRequest(
+        'browse',
+        <String, dynamic>{'browseId': 'FEmusic_charts'},
+        gl: 'US',
+      );
+      _walkJson(charts, (node) {
+        if (globalChartBrowseId != null) return;
+        final twoRow = node['musicTwoRowItemRenderer'];
+        if (twoRow is Map<String, dynamic>) {
+          final runs = twoRow['title']?['runs'];
+          final title = (runs is List)
+              ? runs.map((r) => r['text']?.toString() ?? '').join().toLowerCase()
+              : '';
+          final bid = twoRow['navigationEndpoint']?['browseEndpoint']
+                  ?['browseId']
+              ?.toString();
+          if (bid != null &&
+              bid.isNotEmpty &&
+              (title.contains('top 100 songs global') ||
+                  (title.contains('daily top music videos') &&
+                      title.contains('global')) ||
+                  title.contains('trending 20'))) {
+            globalChartBrowseId = bid;
+          }
+        }
+      });
+    } catch (_) {}
+
+    if (globalChartBrowseId != null && globalChartBrowseId!.isNotEmpty) {
+      try {
+        final playlistRes = await _musicRequest(
+          'browse',
+          <String, dynamic>{'browseId': globalChartBrowseId!},
+          gl: 'US',
+        );
+        final parsed = _parseTrackRows(playlistRes)
+            .where((t) => t.source == TrackSource.youtube)
+            .toList();
+        if (parsed.isNotEmpty) {
+          return parsed.take(limit).toList();
+        }
+      } catch (_) {}
+    }
+
+    // Fallback to global top trending songs search
+    try {
+      final searched = await search('global top 50 trending songs official', limit: limit);
+      return searched
+          .where((t) => t.source == TrackSource.youtube)
+          .take(limit)
+          .toList();
+    } catch (_) {
+      return const <MusicTrack>[];
+    }
+  }
+
   /// Fetches real YouTube Music playlists from `FEmusic_charts` and `FEmusic_explore` (`gl: 'IN'`).
   Future<List<YouTubePlaylistPreview>> fetchFeaturedYouTubePlaylists({
     int limit = 14,
@@ -2051,6 +2111,21 @@ final youtubeTrendingProvider = FutureProvider<List<MusicTrack>>((ref) async {
   ];
   unawaited(ytm.prefetchTrackStreams(warmTargets));
   return combined.take(80).toList();
+});
+
+final youtubeWorldTrendingProvider = FutureProvider<List<MusicTrack>>((ref) async {
+  final ytm = ref.read(youtubeMusicServiceProvider);
+  final worldTracks = await ytm.fetchWorldTrending(limit: 16);
+  if (worldTracks.isNotEmpty) {
+    final midIdx = worldTracks.length ~/ 2;
+    unawaited(
+      ytm.prefetchTrackStreams(<MusicTrack>[
+        worldTracks[midIdx.clamp(0, worldTracks.length - 1)],
+        worldTracks[0],
+      ]),
+    );
+  }
+  return worldTracks;
 });
 
 final youtubePlaylistsProvider =

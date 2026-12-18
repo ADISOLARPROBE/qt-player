@@ -15,6 +15,7 @@ import 'package:melo_music_player/data/models/jam_session_model.dart';
 import 'package:melo_music_player/data/models/music_track.dart';
 import 'package:melo_music_player/data/playback/local_library_service.dart';
 import 'package:melo_music_player/data/playback/melo_audio_handler.dart';
+import 'package:melo_music_player/data/spotify/spotify_import_service.dart';
 import 'package:melo_music_player/features/jam/jam_party_screen.dart';
 import 'package:melo_music_player/features/player/capsule_mini_player.dart';
 import 'package:melo_music_player/features/player/now_playing_screen.dart';
@@ -177,6 +178,38 @@ class _TestBackendHttpAdapter implements HttpClientAdapter {
       _validRefreshTokens.remove(refresh);
       return _jsonResponse(200, <String, dynamic>{
         'message': 'Logged out successfully.',
+      });
+    }
+
+    if (method == 'POST' && path.endsWith('/api/auth/forgot-password')) {
+      final email = (data['email']?.toString() ?? '').trim().toLowerCase();
+      if (!_usersByEmail.containsKey(email)) {
+        return _jsonResponse(200, <String, dynamic>{
+          'message': 'If an account exists, a reset code has been generated.',
+          'emailSent': false,
+        });
+      }
+      return _jsonResponse(200, <String, dynamic>{
+        'message': 'Use the 6-digit reset code below to set a new password.',
+        'emailSent': false,
+        'resetCode': '123456',
+      });
+    }
+
+    if (method == 'POST' && path.endsWith('/api/auth/reset-password')) {
+      final email = (data['email']?.toString() ?? '').trim().toLowerCase();
+      final code = data['resetCode']?.toString() ?? '';
+      final newPassword = data['newPassword']?.toString() ?? '';
+      final stored = _usersByEmail[email];
+      if (stored == null || code != '123456' || newPassword.length < 6) {
+        return _jsonResponse(400, <String, dynamic>{
+          'code': 'INVALID_RESET_CODE',
+          'message': 'Invalid or expired reset code.',
+        });
+      }
+      stored['password'] = newPassword;
+      return _jsonResponse(200, <String, dynamic>{
+        'message': 'Password reset successfully. Please log in.',
       });
     }
 
@@ -504,8 +537,9 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 300));
 
-      // 1. Unauthenticated users see Welcome screen (protected routes gated)
+      // 1. Unauthenticated users see Welcome screen (protected routes gated) and NO server URL icon
       expect(find.text('Welcome'), findsOneWidget);
+      expect(find.byIcon(Icons.dns_outlined), findsNothing);
       expect(find.byType(FloatingGlassDock), findsNothing);
 
       // 2. Invalid login shows backend 401 error message
@@ -710,4 +744,65 @@ void main() {
       expect(find.byIcon(Icons.skip_next_rounded), findsNothing);
     },
   );
+
+  test('SpotifyImportService extracts playlist IDs and forgot/reset password updates login', () async {
+    expect(
+      SpotifyImportService.extractPlaylistId(
+        'https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=abc123',
+      ),
+      '37i9dQZF1DXcBWIGoYBM5M',
+    );
+    expect(
+      SpotifyImportService.extractPlaylistId(
+        'https://open.spotify.com/embed/playlist/37i9dQZF1DX0XUsuxWHRQd',
+      ),
+      '37i9dQZF1DX0XUsuxWHRQd',
+    );
+    expect(
+      SpotifyImportService.extractPlaylistId(
+        'spotify:playlist:37i9dQZF1DX4dyzvuaRJ0n',
+      ),
+      '37i9dQZF1DX4dyzvuaRJ0n',
+    );
+    expect(SpotifyImportService.extractPlaylistId('https://example.com/nope'), isNull);
+
+    final storage = InMemoryTokenStorage();
+    final httpAdapter = _TestBackendHttpAdapter();
+    final container = _createTestContainer(storage, httpAdapter);
+    addTearDown(container.dispose);
+
+    await container.read(authControllerProvider.notifier).register(
+          name: 'Reset User',
+          email: 'reset@example.com',
+          password: 'oldPassword1',
+        );
+    await container.read(authControllerProvider.notifier).logout();
+
+    final req = await container
+        .read(authControllerProvider.notifier)
+        .requestPasswordReset(email: 'reset@example.com');
+    expect(req.ok, isTrue);
+    expect(req.resetCode, '123456');
+
+    final confirm = await container
+        .read(authControllerProvider.notifier)
+        .confirmPasswordReset(
+          email: 'reset@example.com',
+          resetCode: '123456',
+          newPassword: 'newPassword9',
+        );
+    expect(confirm.ok, isTrue);
+
+    final oldLogin = await container.read(authControllerProvider.notifier).login(
+          email: 'reset@example.com',
+          password: 'oldPassword1',
+        );
+    expect(oldLogin, isFalse);
+
+    final newLogin = await container.read(authControllerProvider.notifier).login(
+          email: 'reset@example.com',
+          password: 'newPassword9',
+        );
+    expect(newLogin, isTrue);
+  });
 }

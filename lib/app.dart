@@ -51,6 +51,7 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
     super.initState();
     Future.microtask(() {
       if (!mounted) return;
+      ref.read(youtubeWorldTrendingProvider);
       ref.read(youtubeTrendingProvider);
       ref.read(youtubeChannelsProvider);
       ref.read(youtubePlaylistsProvider);

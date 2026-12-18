@@ -112,6 +112,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final worldTrendingAsync = ref.watch(youtubeWorldTrendingProvider);
     final trendingAsync = ref.watch(youtubeTrendingProvider);
     final playlistsAsync = ref.watch(youtubePlaylistsProvider);
     final channelsAsync = ref.watch(youtubeChannelsProvider);
@@ -145,7 +146,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         .take(80)
         .toList();
 
-    final carouselPool = curatedPool.take(12).toList();
+    // Hero carousel uses World Trending songs (fallback to India curated pool when offline/loading)
+    final worldPool = (worldTrendingAsync.valueOrNull ?? const <MusicTrack>[])
+        .where((t) => t.source == TrackSource.youtube)
+        .take(16)
+        .toList();
+    final carouselPool =
+        worldPool.isNotEmpty ? worldPool : curatedPool.take(12).toList();
     final dailyTopVideos = curatedPool.take(15).toList();
     final ytPlaylists =
         playlistsAsync.valueOrNull ?? const <YouTubePlaylistPreview>[];

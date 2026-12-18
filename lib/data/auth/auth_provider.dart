@@ -356,6 +356,57 @@ class AuthController extends StateNotifier<AuthState> {
     }
   }
 
+  Future<({bool ok, String message, bool emailSent, String? resetCode})>
+      requestPasswordReset({required String email}) async {
+    state = state.copyWith(clearError: true);
+    try {
+      final res = await _repository.forgotPassword(email: email);
+      return (
+        ok: true,
+        message: res.message,
+        emailSent: res.emailSent,
+        resetCode: res.resetCode,
+      );
+    } on AuthApiException catch (err) {
+      return (
+        ok: false,
+        message: err.message,
+        emailSent: false,
+        resetCode: null,
+      );
+    } catch (_) {
+      return (
+        ok: false,
+        message: 'Could not request reset code. Please try again.',
+        emailSent: false,
+        resetCode: null,
+      );
+    }
+  }
+
+  Future<({bool ok, String message})> confirmPasswordReset({
+    required String email,
+    required String resetCode,
+    required String newPassword,
+  }) async {
+    state = state.copyWith(clearError: true);
+    try {
+      final msg = await _repository.resetPassword(
+        email: email,
+        resetCode: resetCode,
+        newPassword: newPassword,
+      );
+      return (ok: true, message: msg);
+    } on AuthApiException catch (err) {
+      return (ok: false, message: err.message);
+    } catch (_) {
+      return (
+        ok: false,
+        message: 'Password reset failed. Please try again.',
+      );
+    }
+  }
+
   Future<void> logout() async {
     try {
       await _ref.read(meloPlayerProvider.notifier).pause();

@@ -162,6 +162,54 @@ class AuthRepository {
     }
   }
 
+  /// Requests a 6-digit password reset code via `POST /api/auth/forgot-password`.
+  Future<({String message, bool emailSent, String? resetCode})> forgotPassword({
+    required String email,
+  }) async {
+    try {
+      final response = await apiClient.dio.post<Map<String, dynamic>>(
+        '/api/auth/forgot-password',
+        data: <String, dynamic>{'email': email.trim()},
+        options: Options(extra: const <String, dynamic>{'skipAuth': true}),
+      );
+      final body = response.data ?? const <String, dynamic>{};
+      return (
+        message: (body['message']?.toString() ??
+                'If an account exists, a reset code has been generated.')
+            .trim(),
+        emailSent: body['emailSent'] == true,
+        resetCode: body['resetCode']?.toString(),
+      );
+    } on DioException catch (err) {
+      throw apiClient.mapDioException(err);
+    }
+  }
+
+  /// Completes a password reset via `POST /api/auth/reset-password`.
+  Future<String> resetPassword({
+    required String email,
+    required String resetCode,
+    required String newPassword,
+  }) async {
+    try {
+      final response = await apiClient.dio.post<Map<String, dynamic>>(
+        '/api/auth/reset-password',
+        data: <String, dynamic>{
+          'email': email.trim(),
+          'resetCode': resetCode.trim(),
+          'newPassword': newPassword,
+        },
+        options: Options(extra: const <String, dynamic>{'skipAuth': true}),
+      );
+      final body = response.data ?? const <String, dynamic>{};
+      return (body['message']?.toString() ??
+              'Password reset successfully. Please log in.')
+          .trim();
+    } on DioException catch (err) {
+      throw apiClient.mapDioException(err);
+    }
+  }
+
   Future<AuthUser> _persistAuthResponse(Map<String, dynamic>? body) async {
     if (body == null || body['user'] is! Map<String, dynamic>) {
       throw const AuthApiException(
