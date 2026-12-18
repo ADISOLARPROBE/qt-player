@@ -14,7 +14,7 @@ const String kYtmPlaylistPrefix = 'ytm:playlist:';
 /// or set it inside the app in Make It Yours -> YouTube Data API v3).
 const String kYouTubeDataApiV3Key = String.fromEnvironment(
   'YOUTUBE_API_KEY',
-  defaultValue: '',
+  defaultValue: 'AIzaSyClz0K_srygqZNyjOUF1DiTbrA_TUoPUUM',
 );
 
 /// One audio format returned by the YouTube InnerTube `/player` endpoint.

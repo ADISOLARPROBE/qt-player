@@ -2,7 +2,7 @@ import 'dart:convert';
 
 /// Ported from Melo (`YouTubeClients.kt`), whose client list follows Resona / yt-dlp-android.
 /// InnerTube identities tried in order to resolve a playable audio stream without a Google account.
-const String kWebApiKey = 'AIzaSyBxBKQJuo74WabUNbeoX_ITdp9ddrUcVzg';
+const String kWebApiKey = 'AIzaSyClz0K_srygqZNyjOUF1DiTbrA_TUoPUUM';
 
 enum YouTubeClient {
   visionOs(
