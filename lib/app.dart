@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -5,7 +7,9 @@ import 'core/theme/app_typography.dart';
 import 'core/theme/artwork_palette.dart';
 import 'core/widgets/floating_glass_dock.dart';
 import 'data/jam/jam_sync_service.dart';
+import 'data/playback/local_library_service.dart';
 import 'data/playback/qt_audio_handler.dart';
+import 'data/youtube/youtube_audio_service.dart';
 import 'data/youtube/youtube_music_service.dart';
 import 'features/auth/auth_gate.dart';
 import 'features/home/home_screen.dart';
@@ -41,20 +45,58 @@ class MainShellScreen extends ConsumerStatefulWidget {
   ConsumerState<MainShellScreen> createState() => _MainShellScreenState();
 }
 
-class _MainShellScreenState extends ConsumerState<MainShellScreen> {
+class _MainShellScreenState extends ConsumerState<MainShellScreen>
+    with WidgetsBindingObserver {
   int _currentTabIndex = 0;
   String _libraryInitialFilter = 'Playlists';
   int _libraryFilterSeq = 0;
+  String _pendingVoiceQuery = '';
+  int _voiceQuerySeq = 0;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     Future.microtask(() {
       if (!mounted) return;
+      // Restore the last played song mini-player immediately from local Hive storage
+      // (without auto-playing) and warm up top tracks for zero-latency playback.
+      ref.read(libraryProvider.notifier).restoreLocalLastPlayedSession();
+      final recent = ref.read(libraryProvider).recentlyPlayed;
+      if (recent.isNotEmpty) {
+        ref.read(youtubeAudioServiceProvider).prefetchAudioStreams(
+              recent.take(4),
+              maxTracks: 4,
+              maxConcurrency: 2,
+            );
+      }
       ref.read(youtubeWorldTrendingProvider);
       ref.read(youtubeTrendingProvider);
       ref.read(youtubeChannelsProvider);
       ref.read(youtubePlaylistsProvider);
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.detached) {
+      unawaited(
+        ref.read(qtPlayerProvider.notifier).dismissNotificationOnAppClose(),
+      );
+    }
+  }
+
+  void _openSearchWithVoiceQuery(String query) {
+    setState(() {
+      _pendingVoiceQuery = query;
+      _voiceQuerySeq++;
+      _currentTabIndex = 3;
     });
   }
 
@@ -100,6 +142,7 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
               RepaintBoundary(
                 child: HomeScreen(
                   onOpenSearch: () => _selectTab(3),
+                  onVoiceSearchQuery: _openSearchWithVoiceQuery,
                   onOpenLikedSongs: () => _selectTab(1, libraryFilter: 'Liked'),
                   onSeeAllPlaylists: () =>
                       _selectTab(1, libraryFilter: 'Channels'),
@@ -117,8 +160,11 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
               const RepaintBoundary(
                 child: JamPartyScreen(),
               ),
-              const RepaintBoundary(
-                child: UnifiedSearchScreen(),
+              RepaintBoundary(
+                child: UnifiedSearchScreen(
+                  initialQuery: _pendingVoiceQuery,
+                  queryRequestSeq: _voiceQuerySeq,
+                ),
               ),
               RepaintBoundary(
                 child: ProfileScreen(

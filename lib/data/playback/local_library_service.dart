@@ -692,6 +692,80 @@ class LocalLibraryNotifier extends StateNotifier<LibraryState> {
     unawaited(syncWithCloud());
   }
 
+  String get _lastSessionKey =>
+      'last_session_${_activeUserId ?? 'local'}';
+
+  /// Persists the last played track, queue, and position locally to Hive so
+  /// reopening the app restores the mini-player immediately without auto-playing.
+  void saveLastPlayedSession({
+    required MusicTrack track,
+    required List<MusicTrack> queue,
+    required int positionMs,
+  }) {
+    try {
+      if (!Hive.isBoxOpen(_profileBoxName)) return;
+      final box = Hive.box<dynamic>(_profileBoxName);
+      final sanitizedTrack = track.copyWith(
+        streamUrl: track.persistedStreamLocator,
+      );
+      final sanitizedQueue = queue
+          .take(30)
+          .map((t) => t.copyWith(streamUrl: t.persistedStreamLocator).toJson())
+          .toList();
+      final payload = jsonEncode(<String, dynamic>{
+        'track': sanitizedTrack.toJson(),
+        'queue': sanitizedQueue,
+        'positionMs': positionMs.clamp(0, 3600000),
+      });
+      box.put(_lastSessionKey, payload);
+      // Also write fallback global key so pre-auth / cold launch restores cleanly
+      box.put('last_session_latest', payload);
+    } catch (_) {}
+  }
+
+  /// Restores the last played track from local Hive storage into `qtPlayerProvider`
+  /// without auto-playing, and prefetches its YouTube stream URL silently.
+  void restoreLocalLastPlayedSession() {
+    final ref = _ref;
+    if (ref == null) return;
+    try {
+      if (!Hive.isBoxOpen(_profileBoxName)) return;
+      final box = Hive.box<dynamic>(_profileBoxName);
+      final playerState = ref.read(qtPlayerProvider);
+      if (playerState.isPlaying ||
+          (playerState.hasPlaybackStarted && playerState.currentTrack != null)) {
+        return;
+      }
+
+      final raw = box.get(_lastSessionKey)?.toString() ??
+          box.get('last_session_latest')?.toString();
+      if (raw == null || raw.isEmpty) return;
+
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return;
+      final rawTrack = decoded['track'];
+      if (rawTrack is! Map<dynamic, dynamic>) return;
+
+      final restoredTrack =
+          MusicTrack.fromJson(Map<String, dynamic>.from(rawTrack));
+      List<MusicTrack>? restoredQueue;
+      final rawQueue = decoded['queue'];
+      if (rawQueue is List && rawQueue.isNotEmpty) {
+        restoredQueue = rawQueue
+            .whereType<Map<dynamic, dynamic>>()
+            .map((m) => MusicTrack.fromJson(Map<String, dynamic>.from(m)))
+            .toList();
+      }
+      final posMs = (decoded['positionMs'] as num?)?.toInt() ?? 0;
+
+      ref.read(qtPlayerProvider.notifier).restoreSavedSessionTrack(
+            track: restoredTrack,
+            queue: restoredQueue,
+            position: Duration(milliseconds: posMs.clamp(0, 3600000)),
+          );
+    } catch (_) {}
+  }
+
   /// Schedules a debounced cloud preferences sync (EQ, streaming quality, active queue & position).
   void schedulePreferencesSync() {
     if (_activeUserId == null || _ref == null) return;

@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../auth/auth_provider.dart';
 import '../models/music_track.dart';
 import '../playback/local_library_service.dart';
+import 'youtube_audio_service.dart';
 import 'youtube_clients.dart';
 
 const String kYtmTrackPrefix = 'ytm:track:';
@@ -625,17 +626,33 @@ class YouTubeMusicService {
     return curatedDefaults;
   }
 
+  /// Returns a valid non-expired cached stream immediately without any network call.
+  ResolvedYouTubeStream? peekCachedStream(
+    String videoIdOrTrackId, {
+    int? maxBitrateBps,
+  }) {
+    final videoId = extractVideoId(videoIdOrTrackId);
+    final cacheKey =
+        maxBitrateBps == null ? videoId : '$videoId|$maxBitrateBps';
+    final cached = _streamCache[cacheKey];
+    if (cached != null && !cached.isExpired && !cached.isFallbackStream) {
+      return cached;
+    }
+    return null;
+  }
+
   /// Resolves a playable audio stream for [videoIdOrTrackId] by cascading across
   /// `YouTubeClient.values` (`VISIONOS` -> `ANDROID_VR` -> `ANDROID` ->
   /// `TVHTML5_SIMPLY_EMBEDDED` -> `IOS` -> `MWEB` -> `WEB`).
   ///
   /// If offline, rate-limited, or playing a built-in demo track ID, automatically
   /// falls back to the track's HTTPS stream URL or a working royalty-free stream
-  /// so playback always plays real audio out-of-the-box.
+  /// when [allowFallbackStream] is `true`.
   Future<ResolvedYouTubeStream> resolveStream(
     String videoIdOrTrackId, {
     int? maxBitrateBps,
     Set<String> excludedClients = const <String>{},
+    bool allowFallbackStream = true,
   }) async {
     final videoId = extractVideoId(videoIdOrTrackId);
     final cacheKey =
@@ -690,6 +707,10 @@ class YouTubeMusicService {
           }
         }
       }
+    }
+
+    if (!allowFallbackStream) {
+      throw StateError('No real YouTube audio stream available for $videoId');
     }
 
     // Automatic fallback to demoTrack streamUrl or deterministic royalty-free HTTPS stream
@@ -2277,13 +2298,19 @@ final youtubeTrendingProvider = FutureProvider<List<MusicTrack>>((ref) async {
     return dailyIndia.take(80).toList();
   }
 
-  // Warm the center carousel track streams silently in background
+  // Warm the primary YouTubeAudioService TTL cache for visible top & center tracks
   final midIdx = (combined.take(12).length) ~/ 2;
   final warmTargets = <MusicTrack>[
+    ...combined.take(4),
     combined[midIdx.clamp(0, combined.length - 1)],
-    combined[0],
   ];
-  unawaited(ytm.prefetchTrackStreams(warmTargets));
+  unawaited(
+    ref.read(youtubeAudioServiceProvider).prefetchAudioStreams(
+          warmTargets,
+          maxTracks: 5,
+          maxConcurrency: 3,
+        ),
+  );
   return combined.take(80).toList();
 });
 
@@ -2293,10 +2320,14 @@ final youtubeWorldTrendingProvider = FutureProvider<List<MusicTrack>>((ref) asyn
   if (worldTracks.isNotEmpty) {
     final midIdx = worldTracks.length ~/ 2;
     unawaited(
-      ytm.prefetchTrackStreams(<MusicTrack>[
-        worldTracks[midIdx.clamp(0, worldTracks.length - 1)],
-        worldTracks[0],
-      ]),
+      ref.read(youtubeAudioServiceProvider).prefetchAudioStreams(
+            <MusicTrack>[
+              worldTracks[midIdx.clamp(0, worldTracks.length - 1)],
+              ...worldTracks.take(4),
+            ],
+            maxTracks: 5,
+            maxConcurrency: 3,
+          ),
     );
   }
   return worldTracks;
@@ -2326,16 +2357,21 @@ final youtubePersonalizedSuggestionsProvider =
 
   final ytm = ref.read(youtubeMusicServiceProvider);
 
-  // Watch a stable seed signature of up to 3 recent/liked YouTube video IDs
+  // Watch a stable seed signature of up to 4 recent/liked/playlist YouTube video IDs
   final seedSignature = ref.watch(
     libraryProvider.select((lib) {
       final seeds = <String>[];
       final seen = <String>{};
-      for (final t in [...lib.recentlyPlayed, ...lib.likedTracks]) {
+      final playlistTracks = lib.userPlaylists.expand((p) => p.tracks);
+      for (final t in [
+        ...lib.recentlyPlayed,
+        ...lib.likedTracks,
+        ...playlistTracks,
+      ]) {
         final vid = t.youtubeVideoId;
         if (vid != null && vid.isNotEmpty && seen.add(vid)) {
           seeds.add(vid);
-          if (seeds.length >= 3) break;
+          if (seeds.length >= 4) break;
         }
       }
       final latestQuery = lib.searchHistory.isNotEmpty

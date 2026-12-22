@@ -13,6 +13,7 @@ import '../../data/models/playlist_model.dart';
 import '../../data/playback/local_library_service.dart';
 import '../../data/playback/qt_audio_handler.dart';
 import '../../data/youtube/youtube_music_service.dart';
+import '../library/connected_services_sheet.dart';
 import '../library/playlist_detail_screen.dart';
 import '../player/audio_lab_eq_sheet.dart';
 
@@ -332,6 +333,15 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 onTap: () {
                   Navigator.of(ctx).pop();
                   _showEditProfileDialog(context, libState);
+                },
+              ),
+              _SettingsSheetTile(
+                icon: Icons.hub_rounded,
+                title: 'Connected Music Services',
+                subtitle: 'Link Spotify & YouTube Music playlists',
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  ConnectedServicesSheet.show(context);
                 },
               ),
               _SettingsSheetTile(

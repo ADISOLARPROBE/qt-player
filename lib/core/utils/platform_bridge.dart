@@ -21,6 +21,24 @@ class PlatformBridge {
     return null;
   }
 
+  /// Launches Android's native speech recognizer dialog and returns the spoken query,
+  /// or `null` if cancelled or unavailable.
+  static Future<String?> startVoiceSearch({
+    String prompt = 'Say a song, artist, or playlist',
+  }) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
+    try {
+      final spoken = await _channel.invokeMethod<String>(
+        'startVoiceSearch',
+        <String, dynamic>{'prompt': prompt},
+      );
+      if (spoken != null && spoken.trim().isNotEmpty) {
+        return spoken.trim();
+      }
+    } catch (_) {}
+    return null;
+  }
+
   /// Opens [url] in the external browser or app (e.g. Instagram profile link).
   static Future<bool> openUrl(String url) async {
     try {

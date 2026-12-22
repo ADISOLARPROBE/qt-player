@@ -291,6 +291,7 @@ class QtPlayerController extends StateNotifier<PlayerUiState> {
   StreamSubscription<int?>? _audioSessionSub;
   StreamSubscription<PlaybackEvent>? _playbackEventSub;
   Future<void>? _audioSessionFuture;
+  bool _audioSessionReady = false;
   int _playRequestSeq = 0;
   int _recoveredStreamRequestSeq = -1;
   String? _prefetchedNextTrackKey;
@@ -528,6 +529,7 @@ class QtPlayerController extends StateNotifier<PlayerUiState> {
       final session = await AudioSession.instance;
       await session.configure(const AudioSessionConfiguration.music());
     } catch (_) {}
+    _audioSessionReady = true;
   }
 
   /// Plays [track] immediately, optionally replacing the active queue with [newQueue].
@@ -591,10 +593,19 @@ class QtPlayerController extends StateNotifier<PlayerUiState> {
 
     _notifyCollaborators(track, isPlaying: true);
     _startSimulatedProgressFallback();
-
     try {
-      await _audioSessionFuture;
+      _ref.read(libraryProvider.notifier).saveLastPlayedSession(
+            track: track,
+            queue: updatedQueue,
+            positionMs: startPosition.inMilliseconds,
+          );
     } catch (_) {}
+
+    if (!_audioSessionReady) {
+      try {
+        await _audioSessionFuture;
+      } catch (_) {}
+    }
     if (_isDisposed || !mounted || reqSeq != _playRequestSeq) return;
 
     // Headless / widget-test environment without native AudioPlayer channel:
@@ -706,43 +717,63 @@ class QtPlayerController extends StateNotifier<PlayerUiState> {
 
     if (_isDisposed || !mounted || reqSeq != _playRequestSeq) return;
 
-    // Primary YouTube stream resolution via YouTubeAudioService (youtube_explode_dart + TTL cache)
+    // Primary low-latency resolution:
+    // 1. Check BOTH in-memory caches instantaneously (0ms) unless forceRefreshStream is true.
+    // 2. On cache miss, RACE YouTubeAudioService (fast androidSdkless, no watch page)
+    //    and InnerTube multi-client resolver in parallel so the fastest real stream wins immediately.
     if (resolvedUrl.isEmpty &&
         targetVideoId != null &&
         targetVideoId.isNotEmpty) {
-      try {
-        final ytStream = await ytAudio.resolveAudioStream(
+      final ytmService = _ref.read(youtubeMusicServiceProvider);
+
+      if (!forceRefreshStream) {
+        final cachedPrimary = ytAudio.peekCachedStream(targetVideoId);
+        if (cachedPrimary != null &&
+            isDirectlyPlayableHttp(cachedPrimary.streamUrl)) {
+          resolvedUrl = cachedPrimary.streamUrl;
+          headers = cachedPrimary.headers;
+          qualityInfo = cachedPrimary.qualityInfo;
+          resolvedContainer = cachedPrimary.container;
+        } else {
+          final cachedSecondary = ytmService.peekCachedStream(targetVideoId);
+          if (cachedSecondary != null &&
+              isDirectlyPlayableHttp(cachedSecondary.url)) {
+            resolvedUrl = cachedSecondary.url;
+            headers = cachedSecondary.headers;
+            qualityInfo = cachedSecondary.qualityInfo;
+            resolvedClientName = cachedSecondary.clientName;
+          }
+        }
+      }
+
+      if (resolvedUrl.isEmpty) {
+        final winner = await _raceFastestYouTubeStream(
           targetVideoId,
+          ytAudio: ytAudio,
+          ytmService: ytmService,
           forceRefresh: forceRefreshStream,
         );
-        if (isDirectlyPlayableHttp(ytStream.streamUrl)) {
-          resolvedUrl = ytStream.streamUrl;
-          headers = ytStream.headers;
-          qualityInfo = ytStream.qualityInfo;
-          resolvedContainer = ytStream.container;
+        if (winner != null) {
+          resolvedUrl = winner.url;
+          headers = winner.headers;
+          qualityInfo = winner.qualityInfo;
+          resolvedContainer = winner.container;
+          resolvedClientName = winner.clientName;
+        } else {
+          // Final graceful fallback: allow InnerTube demo/backup resolution if both real resolvers failed
+          try {
+            final fallbackRes = await ytmService.resolveStream(targetVideoId);
+            if (fallbackRes.url.isNotEmpty &&
+                isDirectlyPlayableHttp(fallbackRes.url)) {
+              resolvedUrl = fallbackRes.url;
+              headers = fallbackRes.headers;
+              qualityInfo = fallbackRes.qualityInfo;
+              resolvedClientName = fallbackRes.clientName;
+            }
+          } catch (err) {
+            lastResolveError ??= err;
+          }
         }
-      } catch (err) {
-        lastResolveError = err;
-      }
-    }
-
-    if (_isDisposed || !mounted || reqSeq != _playRequestSeq) return;
-
-    // Secondary fallback via InnerTube multi-client resolver if primary extraction fails
-    if (resolvedUrl.isEmpty &&
-        targetVideoId != null &&
-        targetVideoId.isNotEmpty) {
-      try {
-        final ytmService = _ref.read(youtubeMusicServiceProvider);
-        final ytmStream = await ytmService.resolveStream(targetVideoId);
-        if (ytmStream.url.isNotEmpty && isDirectlyPlayableHttp(ytmStream.url)) {
-          resolvedUrl = ytmStream.url;
-          headers = ytmStream.headers;
-          qualityInfo = ytmStream.qualityInfo;
-          resolvedClientName = ytmStream.clientName;
-        }
-      } catch (err) {
-        lastResolveError ??= err;
       }
     }
 
@@ -787,6 +818,90 @@ class QtPlayerController extends StateNotifier<PlayerUiState> {
       initialClientName: resolvedClientName,
       requestSeq: reqSeq,
     );
+  }
+
+  /// Races `YouTubeAudioService` (fast androidSdkless without watch page) against
+  /// `YouTubeMusicService` (InnerTube multi-client resolver) in parallel and returns
+  /// the first valid playable HTTP audio stream.
+  Future<({
+    String url,
+    Map<String, String> headers,
+    StreamQualityInfo qualityInfo,
+    String? container,
+    String? clientName,
+  })?> _raceFastestYouTubeStream(
+    String videoId, {
+    required YouTubeAudioService ytAudio,
+    required YouTubeMusicService ytmService,
+    required bool forceRefresh,
+  }) async {
+    final completer = Completer<({
+      String url,
+      Map<String, String> headers,
+      StreamQualityInfo qualityInfo,
+      String? container,
+      String? clientName,
+    })?>();
+    var remaining = 2;
+
+    void onFailure() {
+      remaining--;
+      if (remaining <= 0 && !completer.isCompleted) {
+        completer.complete(null);
+      }
+    }
+
+    unawaited(() async {
+      try {
+        final primary = await ytAudio.resolveAudioStream(
+          videoId,
+          forceRefresh: forceRefresh,
+        );
+        if (primary.streamUrl.startsWith('http://') ||
+            primary.streamUrl.startsWith('https://')) {
+          if (!completer.isCompleted) {
+            completer.complete((
+              url: primary.streamUrl,
+              headers: primary.headers,
+              qualityInfo: primary.qualityInfo,
+              container: primary.container,
+              clientName: null,
+            ));
+          }
+          return;
+        }
+      } catch (_) {}
+      onFailure();
+    }());
+
+    unawaited(() async {
+      try {
+        final secondary = await ytmService.resolveStream(
+          videoId,
+          allowFallbackStream: false,
+        );
+        if (secondary.url.startsWith('http://') ||
+            secondary.url.startsWith('https://')) {
+          if (!completer.isCompleted) {
+            completer.complete((
+              url: secondary.url,
+              headers: secondary.headers,
+              qualityInfo: secondary.qualityInfo,
+              container: null,
+              clientName: secondary.clientName,
+            ));
+          }
+          return;
+        }
+      } catch (_) {}
+      onFailure();
+    }());
+
+    try {
+      return await completer.future.timeout(const Duration(seconds: 9));
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Retries resolving and playing the current track (invalidating any stale cached URL).
@@ -1178,6 +1293,16 @@ class QtPlayerController extends StateNotifier<PlayerUiState> {
       hasPlaybackStarted: state.hasPlaybackStarted || nextPlaying,
     );
     _notifyCollaborators(state.currentTrack, isPlaying: nextPlaying);
+    final activeTrack = state.currentTrack;
+    if (activeTrack != null) {
+      try {
+        _ref.read(libraryProvider.notifier).saveLastPlayedSession(
+              track: activeTrack,
+              queue: state.queue,
+              positionMs: state.position.inMilliseconds,
+            );
+      } catch (_) {}
+    }
 
     if (nextPlaying) {
       _startSimulatedProgressFallback();
@@ -1216,6 +1341,16 @@ class QtPlayerController extends StateNotifier<PlayerUiState> {
 
     state = state.copyWith(position: clamped);
     _syncSystemNotification();
+    final activeTrack = state.currentTrack;
+    if (activeTrack != null) {
+      try {
+        _ref.read(libraryProvider.notifier).saveLastPlayedSession(
+              track: activeTrack,
+              queue: state.queue,
+              positionMs: clamped.inMilliseconds,
+            );
+      } catch (_) {}
+    }
     try {
       await _audioPlayer?.seek(clamped);
     } catch (_) {}
@@ -1381,6 +1516,38 @@ class QtPlayerController extends StateNotifier<PlayerUiState> {
           : const Duration(minutes: 3, seconds: 12),
       hasPlaybackStarted: true,
     );
+    // Warm up the restored track + next track silently so tapping play is instant.
+    try {
+      _ref.read(youtubeAudioServiceProvider).prefetchAudioStreams(
+            nextQueue.take(3),
+            maxTracks: 3,
+            maxConcurrency: 2,
+          );
+    } catch (_) {}
+  }
+
+  /// Stops playback, persists the current mini-player session, and clears the Android notification bar when the app closes.
+  Future<void> dismissNotificationOnAppClose() async {
+    final activeTrack = state.currentTrack;
+    if (activeTrack != null) {
+      try {
+        _ref.read(libraryProvider.notifier).saveLastPlayedSession(
+              track: activeTrack,
+              queue: state.queue,
+              positionMs: state.position.inMilliseconds,
+            );
+      } catch (_) {}
+    }
+    _simulatedProgressTimer?.cancel();
+    if (state.isPlaying) {
+      state = state.copyWith(isPlaying: false);
+    }
+    try {
+      await _audioPlayer?.pause();
+    } catch (_) {}
+    try {
+      await systemMediaNotificationHandler?.dismissOnAppClose();
+    } catch (_) {}
   }
 
   /// Toggles looping motion Canvas video mode on `NowPlayingScreen`.

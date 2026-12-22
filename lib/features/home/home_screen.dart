@@ -8,6 +8,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/artwork_palette.dart';
+import '../../core/utils/platform_bridge.dart';
 import '../../core/widgets/avatar_image.dart';
 import '../../core/widgets/press_bounce.dart';
 import '../../data/models/music_track.dart';
@@ -22,6 +23,7 @@ import '../player/audio_lab_eq_sheet.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   final VoidCallback? onOpenSearch;
+  final ValueChanged<String>? onVoiceSearchQuery;
   final VoidCallback? onOpenLikedSongs;
   final VoidCallback? onOpenJamParty;
   final VoidCallback? onSeeAllPlaylists;
@@ -30,6 +32,7 @@ class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({
     super.key,
     this.onOpenSearch,
+    this.onVoiceSearchQuery,
     this.onOpenLikedSongs,
     this.onOpenJamParty,
     this.onSeeAllPlaylists,
@@ -61,16 +64,123 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     super.dispose();
   }
 
-  void _openSearch(BuildContext context) {
-    if (widget.onOpenSearch != null) {
+  bool _isVoiceListening = false;
+
+  void _openSearch(BuildContext context, {String? initialQuery}) {
+    final trimmed = initialQuery?.trim() ?? '';
+    if (trimmed.isNotEmpty && widget.onVoiceSearchQuery != null) {
+      widget.onVoiceSearchQuery!(trimmed);
+      return;
+    }
+    if (trimmed.isEmpty && widget.onOpenSearch != null) {
       widget.onOpenSearch!();
       return;
     }
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => const Scaffold(
-          backgroundColor: Color(0xFF09090C),
-          body: UnifiedSearchScreen(),
+        builder: (_) => Scaffold(
+          backgroundColor: const Color(0xFF09090C),
+          body: UnifiedSearchScreen(
+            initialQuery: trimmed,
+            queryRequestSeq: trimmed.isNotEmpty ? 1 : 0,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _handleVoiceSearch(BuildContext ctx) async {
+    if (_isVoiceListening) return;
+    setState(() => _isVoiceListening = true);
+    final spoken = await PlatformBridge.startVoiceSearch();
+    if (!mounted) return;
+    setState(() => _isVoiceListening = false);
+    if (spoken != null && spoken.isNotEmpty) {
+      _openSearch(context, initialQuery: spoken);
+    }
+  }
+
+  void _showAllCuratedSheet(
+    BuildContext context, {
+    required List<MusicTrack> curatedPool,
+    required String? currentTrackId,
+    required Set<String> likedIdSet,
+    required QtPlayerController playerCtrl,
+    required LocalLibraryNotifier libCtrl,
+  }) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(ctx).height * 0.85,
+        ),
+        decoration: BoxDecoration(
+          color: const Color(0xFF0E0E12),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+          border: Border(
+            top: BorderSide(color: Colors.white.withValues(alpha: 0.10)),
+          ),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 12),
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.22),
+                  borderRadius: BorderRadius.circular(99),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 16, 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Curated Top Songs',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      '${curatedPool.length} songs',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 12,
+                        color: const Color(0xFF8A8E9E),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: SingleChildScrollView(
+                  physics: const BouncingScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                  child: _PickedForYouContainer(
+                    tracks: curatedPool,
+                    startRank: 1,
+                    currentTrackId: currentTrackId,
+                    likedIdSet: likedIdSet,
+                    onPlay: (t) {
+                      playerCtrl.playTrack(t, newQueue: curatedPool);
+                      Navigator.of(ctx).pop();
+                    },
+                    onLike: libCtrl.toggleLike,
+                    onAddPlaylist: (t) => AddToPlaylistSheet.show(ctx, t),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -256,6 +366,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                     fontSize: 12.5,
                                     fontWeight: FontWeight.w500,
                                     color: Colors.white.withValues(alpha: 0.50),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () => _handleVoiceSearch(context),
+                                child: Container(
+                                  width: 28,
+                                  height: 28,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: _isVoiceListening
+                                        ? const Color(0xFFFF2D3B)
+                                        : Colors.white.withValues(alpha: 0.07),
+                                  ),
+                                  child: Icon(
+                                    _isVoiceListening
+                                        ? Icons.graphic_eq_rounded
+                                        : Icons.mic_rounded,
+                                    size: 15,
+                                    color: Colors.white.withValues(alpha: 0.88),
                                   ),
                                 ),
                               ),
@@ -537,13 +669,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             const SliverToBoxAdapter(child: SizedBox(height: 24)),
           ],
 
-          // 7. Bounded Curated Collection (50–100 Songs, Paginated in Pages of 20 — Zero Infinite Scroll)
+          // 7. Curated Top Songs — Horizontal rounded-square covers with bottom-left play overlay & MORE action
           if (_selectedTab == 'All' || _selectedTab == 'Curated') ...[
             SliverToBoxAdapter(
               child: _SectionHeader(
                 title: 'Curated Top Songs',
-                subtitle: curatedPool.isNotEmpty
-                    ? 'Showing ${pageStart + 1}–${pageStart + pageSongs.length} of ${curatedPool.length} songs'
+                actionLabel: 'MORE',
+                actionColor: const Color(0xFFFF4D6D),
+                onSeeAll: curatedPool.isNotEmpty
+                    ? () => _showAllCuratedSheet(
+                          context,
+                          curatedPool: curatedPool,
+                          currentTrackId: currentTrackId,
+                          likedIdSet: likedIdSet,
+                          playerCtrl: playerCtrl,
+                          libCtrl: libCtrl,
+                        )
                     : null,
               ),
             ),
@@ -560,23 +701,48 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   ),
                 ),
               )
-            else if (pageSongs.isNotEmpty) ...[
+            else if (curatedPool.isNotEmpty) ...[
               SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 18),
-                  child: _PickedForYouContainer(
-                    tracks: pageSongs,
-                    startRank: pageStart + 1,
-                    currentTrackId: currentTrackId,
-                    likedIdSet: likedIdSet,
-                    onPlay: (t) =>
-                        playerCtrl.playTrack(t, newQueue: curatedPool),
-                    onLike: libCtrl.toggleLike,
-                    onAddPlaylist: (t) => AddToPlaylistSheet.show(context, t),
+                child: SizedBox(
+                  height: 162,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    physics: const BouncingScrollPhysics(),
+                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                    itemCount: curatedPool.take(20).length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 12),
+                    itemBuilder: (context, index) {
+                      final track = curatedPool[index];
+                      final isCurrent = track.id == currentTrackId;
+                      return _CuratedCoverTile(
+                        track: track,
+                        isCurrent: isCurrent,
+                        onTap: () => playerCtrl.playTrack(
+                          track,
+                          newQueue: curatedPool,
+                        ),
+                      );
+                    },
                   ),
                 ),
               ),
-              if (totalPages > 1)
+              if (totalPages > 1 && _selectedTab == 'Curated') ...[
+                const SizedBox(height: 14),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                    child: _PickedForYouContainer(
+                      tracks: pageSongs,
+                      startRank: pageStart + 1,
+                      currentTrackId: currentTrackId,
+                      likedIdSet: likedIdSet,
+                      onPlay: (t) =>
+                          playerCtrl.playTrack(t, newQueue: curatedPool),
+                      onLike: libCtrl.toggleLike,
+                      onAddPlaylist: (t) => AddToPlaylistSheet.show(context, t),
+                    ),
+                  ),
+                ),
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
@@ -628,6 +794,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     ),
                   ),
                 ),
+              ],
             ],
             const SliverToBoxAdapter(child: SizedBox(height: 24)),
           ],
@@ -1666,16 +1833,115 @@ class _MightLikeHorizontalCard extends StatelessWidget {
   }
 }
 
+class _CuratedCoverTile extends StatelessWidget {
+  final MusicTrack track;
+  final bool isCurrent;
+  final VoidCallback onTap;
+
+  const _CuratedCoverTile({
+    required this.track,
+    required this.isCurrent,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return PressBounce(
+      onTap: onTap,
+      child: SizedBox(
+        width: 128,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: SizedBox(
+                width: 128,
+                height: 128,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (track.coverUrl.isNotEmpty)
+                      CachedNetworkImage(
+                        imageUrl: track.coverUrl,
+                        fit: BoxFit.cover,
+                        errorWidget: (_, __, ___) =>
+                            Container(color: const Color(0xFF1A1D29)),
+                      )
+                    else
+                      Container(color: const Color(0xFF1A1D29)),
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.transparent,
+                            Colors.black.withValues(alpha: 0.35),
+                          ],
+                          stops: const [0.55, 1.0],
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: 8,
+                      bottom: 8,
+                      child: Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: isCurrent
+                              ? const Color(0xFFFF2D3B)
+                              : Colors.black.withValues(alpha: 0.72),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.22),
+                            width: 0.8,
+                          ),
+                        ),
+                        child: Icon(
+                          isCurrent
+                              ? Icons.equalizer_rounded
+                              : Icons.play_arrow_rounded,
+                          size: 18,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              track.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 13.5,
+                fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w600,
+                color: isCurrent ? const Color(0xFFFF4D6D) : Colors.white,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _SectionHeader extends StatelessWidget {
   final String title;
   final String? subtitle;
   final String actionLabel;
+  final Color? actionColor;
   final VoidCallback? onSeeAll;
 
   const _SectionHeader({
     required this.title,
     this.subtitle,
     this.actionLabel = 'See more',
+    this.actionColor,
     this.onSeeAll,
   });
 
@@ -1724,8 +1990,9 @@ class _SectionHeader extends StatelessWidget {
                 actionLabel,
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: const Color(0xFF7D7F8E),
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: actionColor != null ? 0.5 : 0.0,
+                  color: actionColor ?? const Color(0xFF7D7F8E),
                 ),
               ),
             ),

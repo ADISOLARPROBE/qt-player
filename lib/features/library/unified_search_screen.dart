@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../core/utils/platform_bridge.dart';
 import '../../core/widgets/press_bounce.dart';
 import '../../data/models/music_track.dart';
 import '../../data/playback/local_library_service.dart';
@@ -16,7 +17,14 @@ import 'artist_detail_screen.dart';
 
 /// Unified Search Screen for Online YouTube Tracks, Local Device Files, and Channels.
 class UnifiedSearchScreen extends ConsumerStatefulWidget {
-  const UnifiedSearchScreen({super.key});
+  final String initialQuery;
+  final int queryRequestSeq;
+
+  const UnifiedSearchScreen({
+    super.key,
+    this.initialQuery = '',
+    this.queryRequestSeq = 0,
+  });
 
   @override
   ConsumerState<UnifiedSearchScreen> createState() =>
@@ -27,6 +35,7 @@ class _UnifiedSearchScreenState extends ConsumerState<UnifiedSearchScreen> {
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _focusNode = FocusNode();
   Timer? _debounce;
+  bool _isVoiceListening = false;
 
   String _selectedTab = 'All';
   bool _isSearchingRemote = false;
@@ -40,6 +49,48 @@ class _UnifiedSearchScreenState extends ConsumerState<UnifiedSearchScreen> {
     'Local',
     'Channels',
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.initialQuery.trim();
+    if (initial.isNotEmpty) {
+      _searchController.text = initial;
+      Future.microtask(() {
+        if (mounted) {
+          _performOnlineSearch(initial, fetchSuggestions: true);
+        }
+      });
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant UnifiedSearchScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.queryRequestSeq != oldWidget.queryRequestSeq &&
+        widget.initialQuery.trim().isNotEmpty) {
+      final q = widget.initialQuery.trim();
+      _searchController.text = q;
+      _searchController.selection = TextSelection.collapsed(offset: q.length);
+      _focusNode.unfocus();
+      _performOnlineSearch(q, fetchSuggestions: true);
+    }
+  }
+
+  Future<void> _triggerVoiceSearch() async {
+    if (_isVoiceListening) return;
+    setState(() => _isVoiceListening = true);
+    final spoken = await PlatformBridge.startVoiceSearch();
+    if (!mounted) return;
+    setState(() => _isVoiceListening = false);
+    if (spoken != null && spoken.isNotEmpty) {
+      _searchController.text = spoken;
+      _searchController.selection =
+          TextSelection.collapsed(offset: spoken.length);
+      _focusNode.unfocus();
+      await _performOnlineSearch(spoken, fetchSuggestions: true);
+    }
+  }
 
   @override
   void dispose() {
@@ -317,6 +368,27 @@ class _UnifiedSearchScreenState extends ConsumerState<UnifiedSearchScreen> {
                           color: Color(0xFF8A8A96),
                         ),
                       ),
+                    const SizedBox(width: 8),
+                    GestureDetector(
+                      onTap: _triggerVoiceSearch,
+                      child: Container(
+                        width: 30,
+                        height: 30,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: _isVoiceListening
+                              ? const Color(0xFFFF2D3B)
+                              : Colors.white.withValues(alpha: 0.08),
+                        ),
+                        child: Icon(
+                          _isVoiceListening
+                              ? Icons.graphic_eq_rounded
+                              : Icons.mic_rounded,
+                          size: 16,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),

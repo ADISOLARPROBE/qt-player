@@ -9,6 +9,7 @@ import android.media.audiofx.Virtualizer
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import android.speech.RecognizerIntent
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -22,9 +23,11 @@ class MainActivity : AudioServiceActivity() {
     companion object {
         private const val CHANNEL = "in.qt.qt_music_player/platform"
         private const val REQ_PICK_IMAGE = 7401
+        private const val REQ_VOICE_SEARCH = 7402
     }
 
     private var pendingImageResult: MethodChannel.Result? = null
+    private var pendingVoiceResult: MethodChannel.Result? = null
     private var attachedSessionId: Int = 0
     private var equalizerEffect: Equalizer? = null
     private var bassBoostEffect: BassBoost? = null
@@ -186,6 +189,29 @@ class MainActivity : AudioServiceActivity() {
                             }
                         }
                     }
+                    "startVoiceSearch" -> {
+                        if (pendingVoiceResult != null) {
+                            pendingVoiceResult?.success(null)
+                            pendingVoiceResult = null
+                        }
+                        pendingVoiceResult = result
+                        try {
+                            val prompt = call.argument<String>("prompt") ?: "Say a song, artist, or playlist"
+                            val voiceIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                putExtra(
+                                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                                )
+                                putExtra(RecognizerIntent.EXTRA_PROMPT, prompt)
+                                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                            }
+                            @Suppress("DEPRECATION")
+                            startActivityForResult(voiceIntent, REQ_VOICE_SEARCH)
+                        } catch (e: Exception) {
+                            pendingVoiceResult = null
+                            result.success(null)
+                        }
+                    }
                     "openUrl" -> {
                         val url = call.argument<String>("url") ?: ""
                         if (url.isNotEmpty()) {
@@ -240,6 +266,20 @@ class MainActivity : AudioServiceActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_VOICE_SEARCH) {
+            val res = pendingVoiceResult
+            pendingVoiceResult = null
+            if (res == null) return
+
+            if (resultCode != Activity.RESULT_OK || data == null) {
+                res.success(null)
+                return
+            }
+            val matches = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            val best = matches?.firstOrNull()?.trim()
+            res.success(if (best.isNullOrEmpty()) null else best)
+            return
+        }
         if (requestCode == REQ_PICK_IMAGE) {
             val res = pendingImageResult
             pendingImageResult = null

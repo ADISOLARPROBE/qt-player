@@ -151,15 +151,39 @@ class SystemMediaNotificationHandler extends BaseAudioHandler with SeekHandler {
     await _onSeek?.call(position);
   }
 
-  @override
-  Future<void> stop() async {
-    await _onPause?.call();
+  /// Clears the media notification and stops playback cleanly when the app is closed/swiped away.
+  Future<void> dismissOnAppClose() async {
+    try {
+      await _onPause?.call();
+    } catch (_) {}
+    _lastMediaId = null;
+    _lastDuration = null;
+    _lastCoverUrl = null;
     playbackState.add(
-      playbackState.value.copyWith(
-        playing: false,
+      PlaybackState(
+        controls: const <MediaControl>[],
+        systemActions: const <MediaAction>{},
+        androidCompactActionIndices: const <int>[],
         processingState: AudioProcessingState.idle,
+        playing: false,
+        updatePosition: Duration.zero,
+        bufferedPosition: Duration.zero,
+        speed: 0.0,
       ),
     );
-    await super.stop();
+    try {
+      await super.stop();
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> onTaskRemoved() async {
+    await dismissOnAppClose();
+    await super.onTaskRemoved();
+  }
+
+  @override
+  Future<void> stop() async {
+    await dismissOnAppClose();
   }
 }

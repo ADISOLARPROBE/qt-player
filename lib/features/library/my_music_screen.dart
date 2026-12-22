@@ -9,6 +9,7 @@ import '../../data/playback/qt_audio_handler.dart';
 import '../../data/youtube/youtube_music_service.dart';
 import 'add_to_playlist_sheet.dart';
 import 'artist_detail_screen.dart';
+import 'connected_services_sheet.dart';
 import 'playlist_detail_screen.dart';
 import 'spotify_import_sheet.dart';
 import 'youtube_playlist_detail_screen.dart';
@@ -521,6 +522,67 @@ class _MyMusicScreenState extends ConsumerState<MyMusicScreen> {
         physics: const BouncingScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(18, 0, 18, 175),
         children: [
+          PressBounce(
+            onTap: () => ConnectedServicesSheet.show(context),
+            child: Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: const Color(0xFF141418),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: const Color(0xFFFF2D3B).withValues(alpha: 0.32),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFF2D3B).withValues(alpha: 0.14),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.hub_rounded,
+                      color: Color(0xFFFF2D3B),
+                      size: 19,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Connect Spotify & YouTube Music',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Sync playlists & personalized Home recommendations',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 11.5,
+                            color: const Color(0xFF8A8E9E),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    color: Color(0xFF8A8E9E),
+                  ),
+                ],
+              ),
+            ),
+          ),
           PressBounce(
             onTap: () => SpotifyImportSheet.show(context),
             child: Container(

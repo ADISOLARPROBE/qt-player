@@ -82,7 +82,7 @@ class YouTubeAudioService {
   YouTubeAudioService({
     YoutubeExplode? client,
     this.defaultStreamTtl = const Duration(minutes: 45),
-    this.requestTimeout = const Duration(seconds: 15),
+    this.requestTimeout = const Duration(seconds: 7),
   })  : _yt = client ?? YoutubeExplode(),
         _ownsClient = client == null;
 
@@ -277,6 +277,43 @@ class YouTubeAudioService {
     _streamCache.remove(videoId);
   }
 
+  /// Pre-resolves multiple tracks into the in-memory TTL cache in small parallel batches
+  /// so tapping any visible song on Home starts playback near-instantly.
+  Future<void> prefetchAudioStreams(
+    Iterable<MusicTrack> tracks, {
+    int maxTracks = 6,
+    int maxConcurrency = 3,
+  }) async {
+    if (_isDisposed) return;
+    final targets = <String>[];
+    final seen = <String>{};
+    for (final t in tracks) {
+      if (t.isLocalTrack) continue;
+      final vid = t.youtubeVideoId;
+      if (vid == null || vid.isEmpty || !seen.add(vid)) continue;
+      if (peekCachedStream(vid) != null) continue;
+      targets.add(vid);
+      if (targets.length >= maxTracks) break;
+    }
+    if (targets.isEmpty) return;
+
+    final step = maxConcurrency < 1 ? 1 : maxConcurrency;
+    for (int i = 0; i < targets.length; i += step) {
+      if (_isDisposed) return;
+      final end = (i + step < targets.length) ? i + step : targets.length;
+      final batch = targets.sublist(i, end);
+      await Future.wait<void>(
+        batch.map((vid) async {
+          try {
+            await resolveAudioStream(vid);
+          } catch (_) {
+            // Silent background warm-up
+          }
+        }),
+      );
+    }
+  }
+
   /// Clears all in-memory stream and match caches.
   void clearCache() {
     _streamCache.clear();
@@ -298,15 +335,52 @@ class YouTubeAudioService {
     String videoId, {
     required Set<String> excludedContainers,
   }) async {
-    final manifest = await _withRetry<StreamManifest>(
+    // Fast path: single client without downloading the full HTML watch page (~4-8x faster)
+    StreamManifest? manifest;
+    Object? lastError;
+
+    try {
+      manifest = await _yt.videos.streamsClient
+          .getManifest(
+            videoId,
+            ytClients: const <YoutubeApiClient>[
+              YoutubeApiClient.androidSdkless,
+            ],
+            requireWatchPage: false,
+          )
+          .timeout(const Duration(seconds: 6));
+    } catch (err) {
+      lastError = err;
+    }
+
+    // Fallback path: alternate clients (still fast, skipping watch page first)
+    if (manifest == null || manifest.audioOnly.isEmpty) {
+      try {
+        manifest = await _yt.videos.streamsClient
+            .getManifest(
+              videoId,
+              ytClients: <YoutubeApiClient>[
+                YoutubeApiClient.androidVr,
+                YoutubeApiClient.ios,
+              ],
+              requireWatchPage: false,
+            )
+            .timeout(requestTimeout);
+      } catch (err) {
+        lastError = err;
+      }
+    }
+
+    // Final attempt with watch page enabled for signature-protected videos
+    manifest ??= await _withRetry<StreamManifest>(
       () => _yt.videos.streamsClient
           .getManifest(
             videoId,
             ytClients: <YoutubeApiClient>[
               YoutubeApiClient.androidSdkless,
-              YoutubeApiClient.androidVr,
               YoutubeApiClient.ios,
             ],
+            requireWatchPage: true,
           )
           .timeout(requestTimeout),
     );
@@ -316,6 +390,9 @@ class YouTubeAudioService {
       excludedContainers: excludedContainers,
     );
     if (chosen == null) {
+      if (lastError != null) {
+        throw _mapException(lastError);
+      }
       throw const YouTubeAudioException(
         kind: YouTubeAudioErrorKind.noPlayableAudioStream,
         message: 'No compatible audio stream found for this track.',
